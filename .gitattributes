@@ -1,0 +1,22 @@
+
+# StockFlow - Git Attributes
+
+# Normalize text files
+* text=auto eol=lf
+
+# Unix execution scripts
+gradlew text eol=lf
+*.sh text eol=lf
+
+# Windows execution scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.jar binary
+*.war binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
