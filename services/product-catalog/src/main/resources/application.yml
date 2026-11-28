@@ -1,0 +1,60 @@
+
+spring:
+  application:
+    name: product-catalog
+
+  datasource:
+    url: ${CATALOG_JDBC_URL:jdbc:postgresql://127.0.0.1:5433/stockflow_catalog}
+    username: ${CATALOG_DB_USER:catalog_dev}
+    password: ${CATALOG_DB_PASSWORD}
+
+    hikari:
+      pool-name: catalog-connection-pool
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    clean-disabled: true
+
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+server:
+  address: ${CATALOG_HTTP_HOST:127.0.0.1}
+  port: ${PRODUCT_CATALOG_HTTP_PORT:8081}
+
+  error:
+    include-message: never
+    include-stacktrace: never
+
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+stockflow:
+  grpc:
+    host: ${CATALOG_GRPC_HOST:127.0.0.1}
+    port: ${PRODUCT_CATALOG_GRPC_PORT:9091}
+
+  security:
+    local-jwt-secret: ${STOCKFLOW_LOCAL_JWT_SECRET:}
+
+logging:
+  level:
+    root: INFO
+    com.stockflow.catalog: INFO
