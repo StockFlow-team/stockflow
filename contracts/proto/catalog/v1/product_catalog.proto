@@ -1,0 +1,24 @@
+
+syntax = "proto3";
+
+package stockflow.catalog.v1;
+
+option java_package = "com.stockflow.contracts.catalog.v1";
+option java_multiple_files = true;
+option java_outer_classname = "ProductCatalogProto";
+
+service ProductCatalogService {
+  rpc ValidateProduct(ValidateProductRequest)
+      returns (ValidateProductResponse);
+}
+
+message ValidateProductRequest {
+  string product_id = 1;
+}
+
+message ValidateProductResponse {
+  string product_id = 1;
+  string sku = 2;
+  string name = 3;
+  bool active = 4;
+}

@@ -1,0 +1,30 @@
+
+# ==================================================
+# Exclude the entire monorepo by default
+# ==================================================
+
+**
+
+# Product Catalog build configuration
+!services/product-catalog/build.gradle.kts
+!services/product-catalog/settings.gradle.kts
+!services/product-catalog/gradlew
+
+# Gradle Wrapper
+!services/product-catalog/gradle/wrapper/**
+
+# Application source
+!services/product-catalog/src/main/**
+
+# Shared Protocol Buffer contract
+!contracts/proto/catalog/v1/product_catalog.proto
+
+# Sensitive files - defense in depth
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+**/*.tfstate
+**/*.tfstate.*
