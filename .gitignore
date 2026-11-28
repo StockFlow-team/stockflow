@@ -41,6 +41,8 @@ coverage/
 .project
 .classpath
 
+
+
 # Terraform
 .terraform/
 *.tfstate
@@ -54,6 +56,20 @@ override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
+
+# Terraform private backend configuration
+backend.hcl
+*.tfbackend
+
+# Terraform local plan artifacts
+tfplan
+*.plan
+
+# Terraform versioned files
+!backend.hcl.example
+!.terraform.lock.hcl
+
+
 
 # Local persistent data
 postgres-data/

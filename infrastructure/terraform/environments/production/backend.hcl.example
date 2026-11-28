@@ -1,0 +1,5 @@
+bucket       = "replace-with-stockflow-state-bucket"
+key          = "stockflow/production/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true
