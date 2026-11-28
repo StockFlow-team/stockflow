@@ -1,0 +1,172 @@
+
+name: stockflow
+
+services:
+
+  # ==================================================
+  # Product Catalog Database
+  # ==================================================
+
+  catalog-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${CATALOG_DB_NAME}
+      POSTGRES_USER: ${CATALOG_DB_USER}
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+
+
+    ports:
+      - "127.0.0.1:${CATALOG_DB_PORT}:5432"
+
+    volumes:
+      - catalog-db-data:/var/lib/postgresql/data
+
+    networks:
+      - catalog-network
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD"
+          psql -h 127.0.0.1
+          -U "$$POSTGRES_USER"
+          -d "$$POSTGRES_DB"
+          -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+
+  # ==================================================
+  # Inventory Management Database
+  # ==================================================
+
+  inventory-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${INVENTORY_DB_NAME}
+      POSTGRES_USER: ${INVENTORY_DB_USER}
+      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+
+    ports:
+      - "127.0.0.1:${INVENTORY_DB_PORT}:5432"
+
+    volumes:
+      - inventory-db-data:/var/lib/postgresql/data
+
+    networks:
+      - inventory-network
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD"
+          psql -h 127.0.0.1
+          -U "$$POSTGRES_USER"
+          -d "$$POSTGRES_DB"
+          -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # ==================================================
+  # n8n Business Automation
+  # ==================================================
+
+  n8n:
+    image: ${N8N_IMAGE}
+    restart: unless-stopped
+
+    environment:
+      TZ: ${TZ}
+      GENERIC_TIMEZONE: ${TZ}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      N8N_EDITOR_BASE_URL: http://localhost:${N8N_PORT}
+      WEBHOOK_URL: http://localhost:${N8N_PORT}/
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Required}
+      N8N_SECURE_COOKIE: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_RUNNERS_ENABLED: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      DB_TYPE: sqlite
+
+    ports:
+      - "127.0.0.1:${N8N_PORT}:5678"
+
+    volumes:
+      - n8n-data:/home/node/.n8n
+
+    networks:
+      - application-network
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5678/healthz/readiness').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  # ==================================================
+  # Mailpit Local Email Testing
+  # ==================================================
+
+  mailpit:
+    image: ${MAILPIT_IMAGE}
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_PORT}:1025"
+      - "127.0.0.1:${MAILPIT_HTTP_PORT}:8025"
+
+    networks:
+      - application-network
+
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+# ==================================================
+# Persistent Storage
+# ==================================================
+
+volumes:
+  catalog-db-data:
+  inventory-db-data:
+  n8n-data:
+
+# ==================================================
+# Network Segmentation
+# ==================================================
+
+networks:
+  catalog-network:
+    driver: bridge
+
+  inventory-network:
+    driver: bridge
+
+  application-network:
+    driver: bridge
