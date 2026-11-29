@@ -1,5 +1,11 @@
-bucket       = "replace-with-stockflow-state-bucket"
-key          = "stockflow/production/terraform.tfstate"
-region       = "us-east-1"
+bucket  = "stockflow-tfstate-845134731814-us-east-1"
+key     = "stockflow/production/terraform.tfstate"
+region  = "us-east-1"
+profile = "stockflow-prod"
+
 encrypt      = true
 use_lockfile = true
+
+allowed_account_ids = [
+  "845134731814"
+]
