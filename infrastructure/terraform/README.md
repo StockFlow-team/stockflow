@@ -616,3 +616,57 @@ will be implemented in subsequent phases.
 
 The infrastructure foundation is ready to support
 the next stage of StockFlow's cloud deployment.
+
+## Networking Architecture
+
+StockFlow provisions independent Virtual Private Clouds
+for the QA and Production environments.
+
+The networking module implements:
+
+- A dedicated VPC with DNS resolution enabled.
+- A public subnet for the application server.
+- An Internet Gateway.
+- A public route table.
+- A route table association.
+
+QA uses the 10.10.0.0/16 network, while Production
+uses the 10.20.0.0/16 network.
+
+Automatic public IPv4 assignment is disabled because
+each environment uses a dedicated Elastic IP.
+
+The initial topology avoids NAT Gateways and load
+balancers to reduce infrastructure costs.
+
+## Network Security
+
+Each environment has an independent security group
+managed through a reusable Terraform module.
+
+Inbound access is restricted to HTTP (TCP 80) and
+HTTPS (TCP 443).
+
+Database ports, microservice ports, gRPC endpoints,
+and administrative SSH access are not publicly exposed
+by the default configuration.
+
+AWS Systems Manager Session Manager is the preferred
+administrative access mechanism, subject to the
+permissions available in AWS Academy.
+
+Outbound IPv4 connectivity is initially permitted
+for package installation, container image retrieval,
+and AWS service communication.
+
+## Architecture Limitations
+
+The initial deployment uses a single public subnet
+and a single application server per environment.
+
+This topology is intended for the initial deployment
+milestone and does not provide multi-zone high
+availability.
+
+The infrastructure will evolve as additional
+microservices and deployment requirements are introduced.
