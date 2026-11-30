@@ -1,62 +1,65 @@
 
 import { useState } from 'react'
+import type { FormEvent } from 'react'
+
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
-  Chip,
+  CircularProgress,
   Container,
   Stack,
   TextField,
   Typography,
 } from '@mui/material'
+
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined'
 
-import { apiRequest } from './services/api'
+import Workspace from './app/Workspace'
+import { loadWorkspace } from './services/stockflow'
+import type { WorkspaceData } from './types/stockflow'
 
-type ConnectionStatus =
-  | 'Not tested'
-  | 'Connected'
-  | 'Unavailable'
+interface Session {
+  token: string
+  data: WorkspaceData
+}
 
 export default function App() {
   const [token, setToken] = useState('')
+  const [session, setSession] = useState<Session | null>(null)
+
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
-  const [catalogStatus, setCatalogStatus] =
-    useState<ConnectionStatus>('Not tested')
+  async function signIn(event: FormEvent) {
+    event.preventDefault()
 
-  const [inventoryStatus, setInventoryStatus] =
-    useState<ConnectionStatus>('Not tested')
+    if (loading) return
 
-  async function testConnection() {
+    const accessToken = token.trim()
+
+    if (!accessToken) {
+      setError('An access token is required.')
+      return
+    }
+
     setLoading(true)
+    setError('')
 
     try {
-      const results = await Promise.allSettled([
-        apiRequest<unknown>('catalog', '/products', {
-          method: 'GET',
-          token,
-        }),
+      const data = await loadWorkspace(accessToken)
 
-        apiRequest<unknown>('inventory', '/items', {
-          method: 'GET',
-          token,
-        }),
-      ])
-
-      setCatalogStatus(
-        results[0].status === 'fulfilled'
-          ? 'Connected'
-          : 'Unavailable',
-      )
-
-      setInventoryStatus(
-        results[1].status === 'fulfilled'
-          ? 'Connected'
-          : 'Unavailable',
+      setSession({
+        token: accessToken,
+        data,
+      })
+    } catch (exception) {
+      setError(
+        exception instanceof Error
+          ? exception.message
+          : 'Unable to access StockFlow.',
       )
     } finally {
       setToken('')
@@ -64,110 +67,111 @@ export default function App() {
     }
   }
 
+  function signOut() {
+    setSession(null)
+    setToken('')
+    setError('')
+  }
+
+  if (session) {
+    return (
+      <Workspace
+        token={session.token}
+        initialData={session.data}
+        onLogout={signOut}
+      />
+    )
+  }
+
   return (
-    <Container maxWidth="sm">
-      <Box sx={{ py: 8 }}>
+    <Box
+      sx={{
+        minHeight: '100vh',
+        display: 'flex',
+        alignItems: 'center',
+        py: 4,
+      }}
+    >
+      <Container maxWidth="xs">
         <Stack spacing={3}>
-          <Stack
-            direction="row"
-            spacing={2}
-            alignItems="center"
-          >
+          <Stack spacing={1} sx={{ alignItems: 'center' }}>
             <Inventory2OutlinedIcon
               color="primary"
-              sx={{ fontSize: 46 }}
+              sx={{ fontSize: 64 }}
             />
 
-            <Box>
-              <Typography variant="h4">
-                StockFlow
-              </Typography>
+            <Typography variant="h4">
+              StockFlow
+            </Typography>
 
-              <Typography color="text.secondary">
-                Inventory Management Platform
-              </Typography>
-            </Box>
+            <Typography
+              color="text.secondary"
+              sx={{ textAlign: 'center' }}
+            >
+              Inventory Management Platform
+            </Typography>
           </Stack>
-
-          <Alert severity="info">
-            Development connection test. Use a temporary
-            authorized token.
-          </Alert>
 
           <Card>
             <CardContent>
-              <Stack spacing={3}>
-                <Typography variant="h6">
-                  Service Connection
-                </Typography>
-
-                <TextField
-                  label="Temporary access token"
-                  type="password"
-                  value={token}
-                  autoComplete="off"
-                  onChange={(event) =>
-                    setToken(event.target.value)
-                  }
-                  fullWidth
-                />
-
-                <Button
-                  variant="contained"
-                  disabled={!token.trim() || loading}
-                  onClick={() => void testConnection()}
-                >
-                  {loading
-                    ? 'Testing connection...'
-                    : 'Test connection'}
-                </Button>
-
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="center"
-                >
-                  <Typography>
-                    Product Catalog
+              <Box component="form" onSubmit={signIn}>
+                <Stack spacing={3}>
+                  <Typography variant="h6">
+                    Authorized Access
                   </Typography>
 
-                  <Chip
-                    label={catalogStatus}
-                    color={
-                      catalogStatus === 'Connected'
-                        ? 'success'
-                        : catalogStatus === 'Unavailable'
-                          ? 'error'
-                          : 'default'
+                  <Alert severity="info">
+                    Development access using a temporary
+                    authorized JWT.
+                  </Alert>
+
+                  {error && (
+                    <Alert severity="error">
+                      {error}
+                    </Alert>
+                  )}
+
+                  <TextField
+                    label="Access Token"
+                    type="password"
+                    value={token}
+                    autoComplete="off"
+                    required
+                    disabled={loading}
+                    onChange={(event) =>
+                      setToken(event.target.value)
                     }
                   />
-                </Stack>
 
-                <Stack
-                  direction="row"
-                  justifyContent="space-between"
-                  alignItems="center"
-                >
-                  <Typography>
-                    Inventory Management
-                  </Typography>
-
-                  <Chip
-                    label={inventoryStatus}
-                    color={
-                      inventoryStatus === 'Connected'
-                        ? 'success'
-                        : inventoryStatus === 'Unavailable'
-                          ? 'error'
-                          : 'default'
-                    }
-                  />
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={!token.trim() || loading}
+                    size="large"
+                  >
+                    {loading ? (
+                      <CircularProgress
+                        color="inherit"
+                        size={22}
+                      />
+                    ) : (
+                      'Access StockFlow'
+                    )}
+                  </Button>
                 </Stack>
-              </Stack>
+              </Box>
             </CardContent>
           </Card>
+
+          <Typography
+            color="text.secondary"
+            variant="caption"
+            sx={{ textAlign: 'center' }}
+          >
+            StockFlow — Development Preview
+          </Typography>
         </Stack>
-      </Box>
-    </Container>
+      </Container>
+    </Box>
   )
 }
