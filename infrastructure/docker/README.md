@@ -74,3 +74,21 @@ local development.
 
 Cloud deployment and production security
 configuration will be implemented separately.
+
+## Cloud Deployment Configuration
+
+The StockFlow application stack supports an initial Docker Compose deployment using the existing Product Catalog, Inventory Management, PostgreSQL, n8n, and Mailpit services.
+
+The additional `compose.deploy.yaml` file provides a Caddy web gateway for static frontend delivery and REST API routing.
+
+The frontend uses relative API paths, allowing the same application build to operate across independent deployment environments.
+
+Deployment credentials must be generated independently for QA and Production. The `.env.deploy.example` file provides configuration placeholders and must not contain actual secrets.
+
+The initial gateway configuration restricts access to the local network interface. Remote administrative validation is performed through AWS Systems Manager.
+
+Due to AWS Academy CloudFront permission restrictions, the initial deployment uses private S3 release storage and EC2-based frontend delivery. Direct S3 hosting remains a pending architecture requirement.
+
+Public authenticated access requires valid HTTPS configuration and backend security validation.
+
+The existing Terraform remote state buckets must not be used for application artifacts.
