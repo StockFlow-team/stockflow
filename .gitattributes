@@ -20,3 +20,15 @@ gradlew text eol=lf
 *.jpeg binary
 *.ico binary
 *.pdf binary
+
+Existing configuration...
+
+
+1
+
+Linux shell scripts
+
+
+2
+
+*.sh text eol=lf
