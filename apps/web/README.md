@@ -119,3 +119,34 @@ The frontend uses relative REST paths to support independent QA and Production d
 The production build requires an appropriate hosting configuration and reverse proxy routing for both backend services.
 
 Amazon S3 hosting, secure API exposure, and release automation are addressed in subsequent infrastructure and deployment milestones.
+
+
+## Authentication and Access
+
+The initial StockFlow release supports authorized access through temporary administrator-provided access keys.
+
+Access keys are internally represented as signed JWTs and validated by the backend microservices.
+
+The frontend maintains the active session in memory and does not embed authentication credentials in the application build.
+
+Tenant isolation and permission enforcement remain backend responsibilities.
+
+A complete user identity management system will be implemented in a subsequent milestone.
+
+## Deployment Readiness
+
+The application produces a static production build using Vite.
+
+```bash
+npm ci
+npm run lint
+npm run build
+```
+
+The generated artifacts are available in the `dist` directory.
+
+The frontend is designed for Amazon S3 hosting and consumes relative REST API paths.
+
+Deployment environments must provide equivalent API routing, independent credentials, and secure transport for authenticated requests.
+
+The initial release prioritizes core inventory management functionality and controlled deployment to QA and Production.
