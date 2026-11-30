@@ -117,13 +117,12 @@ export default function App() {
               <Box component="form" onSubmit={signIn}>
                 <Stack spacing={3}>
                   <Typography variant="h6">
-                    Authorized Access
+                    Welcome to StockFlow
                   </Typography>
 
-                  <Alert severity="info">
-                    Development access using a temporary
-                    authorized JWT.
-                  </Alert>
+                  <Typography variant="body2" color="text.secondary">
+                    Enter the access key provided by your administrator.
+                  </Typography>
 
                   {error && (
                     <Alert severity="error">
@@ -132,7 +131,7 @@ export default function App() {
                   )}
 
                   <TextField
-                    label="Access Token"
+                    label="Access Key"
                     type="password"
                     value={token}
                     autoComplete="off"
@@ -155,7 +154,7 @@ export default function App() {
                         size={22}
                       />
                     ) : (
-                      'Access StockFlow'
+                      'Sign in'
                     )}
                   </Button>
                 </Stack>
@@ -168,7 +167,7 @@ export default function App() {
             variant="caption"
             sx={{ textAlign: 'center' }}
           >
-            StockFlow — Development Preview
+            StockFlow — Inventory Management
           </Typography>
         </Stack>
       </Container>
