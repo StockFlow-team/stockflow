@@ -670,3 +670,109 @@ availability.
 
 The infrastructure will evolve as additional
 microservices and deployment requirements are introduced.
+
+
+
+
+
+
+
+
+
+## Compute Infrastructure
+
+StockFlow provisions independent EC2 application servers for the QA and Production environments using a reusable Terraform compute module.
+
+Both environments implement the following configuration:
+
+- Amazon Linux 2023 with x86_64 architecture.
+- EC2 t3.medium instances.
+- Two virtual CPUs and 4 GiB of nominal memory.
+- Encrypted 30 GiB gp3 root EBS volumes.
+- Existing Elastic IP associations.
+- IMDSv2 enforcement.
+- Standard CPU credit configuration.
+- Environment-specific security groups.
+- Root volume retention upon instance termination.
+
+AMI identifiers are explicitly defined within each environment to prevent unplanned instance replacement caused by automatic machine image updates.
+
+## Administrative Access
+
+AWS Systems Manager Session Manager provides administrative access to the application servers.
+
+The infrastructure uses the existing AWS Academy LabInstanceProfile. Public SSH access is disabled by default.
+
+Administrative operations must be performed within the corresponding AWS environment.
+
+## Container Runtime
+
+Docker Engine and Docker Compose provide the initial container execution environment for StockFlow.
+
+The reusable installation script is located at:
+
+`bootstrap/Initialize-ContainerRuntime.sh`
+
+The script implements:
+
+- Docker Engine installation.
+- Automatic Docker service startup.
+- Pinned Docker Compose release installation.
+- SHA-256 checksum verification.
+- Application directory initialization.
+- Container runtime validation.
+
+The following versions were verified in both environments:
+
+| Component | Version |
+|---|---|
+| Docker Client | 25.0.14 |
+| Docker Engine | 25.0.18 |
+| Docker Compose | v5.6.1 |
+
+The installation procedure is currently executed manually through AWS Systems Manager.
+
+## Persistent Storage
+
+Each application server uses an encrypted EBS root volume.
+
+Docker named volumes preserve application data across container recreation and instance restarts.
+
+Root volume retention is configured to reduce the risk of accidental data loss during instance termination. Retained volumes must be reviewed to prevent unnecessary storage costs.
+
+Persistent storage does not replace a dedicated backup and disaster recovery strategy.
+
+## Infrastructure Validation
+
+The QA and Production environments successfully completed the following validation activities:
+
+- EC2 instance provisioning.
+- Elastic IP association.
+- Terraform configuration validation.
+- Terraform infrastructure drift verification.
+- AWS Systems Manager connectivity.
+- Docker Engine installation.
+- Docker Compose installation and checksum verification.
+- Container execution.
+- Named volume persistence.
+- Instance restart recovery.
+- CPU, memory, and storage availability verification.
+
+The successful recovery tests confirm that Docker starts automatically and persistent volume data remains available after an instance restart.
+
+## Operational Limitations
+
+The current infrastructure uses a single EC2 application server per environment and does not provide high availability.
+
+AWS Academy session expiration and resource restrictions may affect infrastructure availability.
+
+The infrastructure is prepared for subsequent application deployment. The following capabilities remain outside the current implementation milestone:
+
+- StockFlow application deployment.
+- Web application hosting.
+- Production authentication and authorization configuration.
+- Institutional DNS configuration.
+- HTTPS certificate management.
+- Automated CI/CD pipelines.
+- Automated backup and disaster recovery.
+- Horizontal scaling and high availability.
