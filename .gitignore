@@ -1,0 +1,89 @@
+
+# ==================================================
+# StockFlow - Git Ignore Configuration
+# ==================================================
+
+# Secrets and environment variables
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+
+# Java / Gradle
+.gradle/
+build/
+*.class
+*.jar
+*.war
+*.log
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# Gradle local configuration
+local.properties
+
+# Node.js
+node_modules/
+dist/
+coverage/
+.vite/
+.next/
+.turbo/
+*.tsbuildinfo
+
+# IDE configuration
+.idea/
+.vscode/
+*.iml
+.settings/
+.project
+.classpath
+
+
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Terraform private backend configuration
+backend.hcl
+*.tfbackend
+
+# Terraform local plan artifacts
+tfplan
+*.plan
+
+# Terraform versioned files
+!backend.hcl.example
+!.terraform.lock.hcl
+
+
+
+# Local persistent data
+postgres-data/
+redis-data/
+rabbitmq-data/
+kafka-data/
+n8n-data/
+
+# Operating systems
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.bak
+*.swp

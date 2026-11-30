@@ -1,0 +1,56 @@
+
+services:
+
+  # ==================================================
+  # MS-03 - Product Catalog Microservice
+  # ==================================================
+
+  product-catalog:
+    build:
+      context: ../..
+      dockerfile: services/product-catalog/Dockerfile
+
+    image: stockflow/product-catalog:0.1.0-local
+
+    restart: unless-stopped
+
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+
+      CATALOG_HTTP_HOST: 0.0.0.0
+      PRODUCT_CATALOG_HTTP_PORT: 8081
+
+      CATALOG_GRPC_HOST: 0.0.0.0
+      PRODUCT_CATALOG_GRPC_PORT: 9091
+
+      CATALOG_JDBC_URL: jdbc:postgresql://catalog-db:5432/${CATALOG_DB_NAME}
+      CATALOG_DB_USER: ${CATALOG_DB_USER}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Required}
+
+      STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
+
+      TZ: ${TZ}
+
+    ports:
+      - "127.0.0.1:${PRODUCT_CATALOG_HTTP_PORT}:8081"
+      - "127.0.0.1:${PRODUCT_CATALOG_GRPC_PORT}:9091"
+
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+
+    networks:
+      - catalog-network
+      - application-network
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - http://127.0.0.1:8081/actuator/health
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s

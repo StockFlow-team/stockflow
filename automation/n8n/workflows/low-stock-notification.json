@@ -1,0 +1,204 @@
+{
+    "name":  "StockFlow - Low Stock Monitoring",
+    "nodes":  [
+                  {
+                      "parameters":  {
+
+                                     },
+                      "type":  "n8n-nodes-base.manualTrigger",
+                      "typeVersion":  1,
+                      "position":  [
+                                       0,
+                                       0
+                                   ],
+                      "id":  "d019881a-5f91-4878-b9f3-801b126da2be",
+                      "name":  "Manual Trigger"
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "\nconst threshold = 10;\n\nif (!Number.isInteger(threshold) || threshold \u003c 0) {\n  throw new Error(\n    \u0027The low-stock threshold must be a non-negative integer.\u0027\n  );\n}\n\nreturn [\n  {\n    json: {\n      threshold,\n      recipient: \u0027inventory-manager@stockflow.test\u0027,\n      sender: \u0027notifications@stockflow.test\u0027,\n      workflowName: \u0027StockFlow Low-Stock Monitoring\u0027\n    }\n  }\n];\n"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       224,
+                                       0
+                                   ],
+                      "id":  "37a5e185-65a9-4508-a769-09fdf2f57359",
+                      "name":  "Configure Monitoring"
+                  },
+                  {
+                      "parameters":  {
+                                         "url":  "http://inventory-management:8082/api/v1/inventory/items",
+                                         "authentication":  "genericCredentialType",
+                                         "genericAuthType":  "httpHeaderAuth",
+                                         "sendQuery":  true,
+                                         "queryParameters":  {
+                                                                 "parameters":  [
+                                                                                    {
+                                                                                        "name":  "maxQuantity",
+                                                                                        "value":  "={{ $(\u0027Configure Monitoring\u0027).first().json.threshold }}"
+                                                                                    }
+                                                                                ]
+                                                             },
+                                         "options":  {
+                                                         "response":  {
+                                                                          "response":  {
+                                                                                           "fullResponse":  true,
+                                                                                           "responseFormat":  "json"
+                                                                                       }
+                                                                      },
+                                                         "timeout":  10000
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.5,
+                      "position":  [
+                                       448,
+                                       -16
+                                   ],
+                      "id":  "68dd94b3-a3cc-429d-9eae-21da837f52ce",
+                      "name":  "Get Inventory Items"
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "\nconst config = $(\u0027Configure Monitoring\u0027).first().json;\n\nconst threshold = config.threshold;\nconst response = $input.first().json;\n\nif (!Number.isInteger(threshold) || threshold \u003c 0) {\n  throw new Error(\u0027Invalid low-stock threshold.\u0027);\n}\n\nif (response.statusCode !== 200) {\n  throw new Error(\n    `Unexpected Inventory API status: ${response.statusCode}`\n  );\n}\n\nconst body = response.body;\n\nif (body === undefined || body === null) {\n  throw new Error(\u0027Inventory API returned an empty response body.\u0027);\n}\n\n// Normalize supported inventory response structures.\nlet inventoryItems;\n\nif (Array.isArray(body)) {\n  inventoryItems = body;\n} else if (Array.isArray(body.content)) {\n  inventoryItems = body.content;\n} else if (Array.isArray(body.items)) {\n  inventoryItems = body.items;\n} else {\n  throw new Error(\u0027Unsupported Inventory API response structure.\u0027);\n}\n\n// Prevent incomplete monitoring when pagination is detected.\nconst pagination = body.page ?? body.pagination ?? body;\n\nif (\n  pagination.totalPages \u003e 1 ||\n  pagination.hasNext === true ||\n  body.last === false ||\n  pagination.totalElements \u003e inventoryItems.length\n) {\n  throw new Error(\n    \u0027Inventory response contains additional pages. \u0027 +\n    \u0027Configure pagination before monitoring this dataset.\u0027\n  );\n}\n\n// Validate and normalize inventory records.\nconst normalizedItems = inventoryItems.map((item) =\u003e {\n  const productId = item.productId;\n\n  const quantity =\n    item.quantity ??\n    item.availableQuantity ??\n    item.currentQuantity;\n\n  if (typeof productId !== \u0027string\u0027 || !productId.trim()) {\n    throw new Error(\u0027Inventory item does not contain a valid product ID.\u0027);\n  }\n\n  if (\n    typeof quantity !== \u0027number\u0027 ||\n    !Number.isInteger(quantity) ||\n    quantity \u003c 0\n  ) {\n    throw new Error(\n      `Invalid inventory quantity for product ${productId}.`\n    );\n  }\n\n  return {\n    productId,\n    productName: item.productName ?? item.name ?? productId,\n    quantity\n  };\n});\n\n// Evaluate the configured threshold.\nconst lowStockItems = normalizedItems.filter(\n  (item) =\u003e item.quantity \u003c= threshold\n);\n\n// Build one consolidated email per execution.\nconst itemDetails = lowStockItems.map((item, index) =\u003e {\n  return [\n    `${index + 1}. ${item.productName}`,\n    `Product ID: ${item.productId}`,\n    `Available quantity: ${item.quantity}`,\n    `Low-stock threshold: ${threshold}`\n  ].join(\u0027\\n\u0027);\n}).join(\u0027\\n\\n\u0027);\n\nconst checkedAt = new Date().toISOString();\n\nconst subject =\n  `[StockFlow] Low-stock alert - ${lowStockItems.length} product(s)`;\n\nconst message = [\n  \u0027StockFlow Inventory Monitoring\u0027,\n  \u0027\u0027,\n  \u0027Low-stock inventory items have been detected.\u0027,\n  \u0027\u0027,\n  `Monitoring date: ${checkedAt}`,\n  `Configured threshold: ${threshold} units`,\n  `Low-stock products: ${lowStockItems.length}`,\n  \u0027\u0027,\n  \u0027Inventory details:\u0027,\n  \u0027\u0027,\n  itemDetails,\n  \u0027\u0027,\n  \u0027Please review the affected products and evaluate replenishment.\u0027,\n  \u0027\u0027,\n  \u0027This notification was generated by StockFlow automation.\u0027,\n  \u0027Environment: Local Development\u0027\n].join(\u0027\\n\u0027);\n\nreturn [\n  {\n    json: {\n      workflowName: config.workflowName,\n      checkedAt,\n      threshold,\n      evaluatedItems: inventoryItems.length,\n      lowStockCount: lowStockItems.length,\n      hasLowStock: lowStockItems.length \u003e 0,\n      lowStockItems,\n      sender: config.sender,\n      recipient: config.recipient,\n      subject,\n      message\n    }\n  }\n];\n"
+                                     },
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       672,
+                                       -16
+                                   ],
+                      "id":  "b28ff36c-0e25-4af1-a305-672cc2b0ca64",
+                      "name":  "Evaluate Low Stock"
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "leftValue":  "",
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  4
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "id":  "d94c14cd-7b9b-46ec-9b6c-2937bc4f5f1e",
+                                                                                   "leftValue":  "={{ $json.hasLowStock }}",
+                                                                                   "rightValue":  "",
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "true",
+                                                                                                    "singleValue":  true
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.4,
+                      "position":  [
+                                       896,
+                                       -16
+                                   ],
+                      "id":  "24473407-ffd1-4381-a7fd-054199c85647",
+                      "name":  "Has Low Stock?"
+                  },
+                  {
+                      "parameters":  {
+                                         "fromEmail":  "={{ $json.sender }}",
+                                         "toEmail":  "={{ $json.recipient }}",
+                                         "subject":  "={{ $json.subject }}",
+                                         "emailFormat":  "={{ $json.message }}",
+                                         "options":  {
+                                                         "appendAttribution":  false
+                                                     }
+                                     },
+                      "type":  "n8n-nodes-base.emailSend",
+                      "typeVersion":  2.1,
+                      "position":  [
+                                       1120,
+                                       -112
+                                   ],
+                      "id":  "2e990287-d3e5-48a7-a105-9b0b0356270f",
+                      "name":  "Send Low-Stock Notification",
+                      "webhookId":  "b64e1853-b612-4326-be94-f3511dc7fc6e"
+                  }
+              ],
+    "connections":  {
+                        "Manual Trigger":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Configure Monitoring",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           },
+                        "Configure Monitoring":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Get Inventory Items",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Get Inventory Items":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Evaluate Low Stock",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Evaluate Low Stock":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Has Low Stock?",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Has Low Stock?":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Send Low-Stock Notification",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           }
+                    },
+    "active":  false,
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "binaryMode":  "separate"
+                 },
+    "nodeGroups":  [
+
+                   ],
+    "tags":  [
+
+             ],
+    "pinData":  {
+
+                }
+}

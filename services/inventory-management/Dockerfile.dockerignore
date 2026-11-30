@@ -1,0 +1,27 @@
+
+# Exclude the entire monorepo by default
+**
+
+# Inventory Management build configuration
+!services/
+!services/inventory-management/
+!services/inventory-management/build.gradle.kts
+!services/inventory-management/settings.gradle.kts
+!services/inventory-management/gradlew
+
+# Gradle Wrapper
+!services/inventory-management/gradle/
+!services/inventory-management/gradle/wrapper/
+!services/inventory-management/gradle/wrapper/**
+
+# Application source
+!services/inventory-management/src/
+!services/inventory-management/src/main/
+!services/inventory-management/src/main/**
+
+# Shared Protocol Buffer contract
+!contracts/
+!contracts/proto/
+!contracts/proto/catalog/
+!contracts/proto/catalog/v1/
+!contracts/proto/catalog/v1/product_catalog.proto
