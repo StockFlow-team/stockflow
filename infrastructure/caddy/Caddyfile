@@ -1,0 +1,41 @@
+
+{$STOCKFLOW_SITE} {
+
+    encode gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    handle_path /api/catalog/* {
+
+        rewrite * /api/v1{uri}
+
+        header Cache-Control "no-store"
+
+        reverse_proxy product-catalog:8081
+    }
+
+    handle_path /api/inventory/* {
+
+        rewrite * /api/v1/inventory{uri}
+
+        header Cache-Control "no-store"
+
+        reverse_proxy inventory-management:8082
+    }
+
+    handle /api/* {
+        respond "API endpoint not found" 404
+    }
+
+    handle {
+        root * /srv
+
+        try_files {path} /index.html
+
+        file_server
+    }
+}

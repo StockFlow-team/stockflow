@@ -1,0 +1,11 @@
+bucket  = "stockflow-tfstate-020096734544-us-east-1"
+key     = "stockflow/qa/terraform.tfstate"
+region  = "us-east-1"
+profile = "stockflow-qa"
+
+encrypt      = true
+use_lockfile = true
+
+allowed_account_ids = [
+  "020096734544"
+]
