@@ -395,3 +395,31 @@ cloud-native deployment.
 ---
 
 **StockFlow — Distributed Inventory Management Platform**
+
+## Downstream Resilience
+
+Product Catalog communication is protected by
+Resilience4j Circuit Breaker.
+
+The existing configurable gRPC deadline is preserved.
+
+Automatic gRPC retry and hedging are disabled.
+
+### Circuit Breaker Configuration
+
+| Environment Variable | Default |
+|---|---:|
+| CATALOG_CB_WINDOW_SIZE | 10 |
+| CATALOG_CB_MINIMUM_CALLS | 5 |
+| CATALOG_CB_FAILURE_RATE | 50 |
+| CATALOG_CB_OPEN_WAIT_SECONDS | 10 |
+| CATALOG_CB_HALF_OPEN_CALLS | 2 |
+
+When Product Catalog is unavailable, new movements
+requiring product validation are rejected with HTTP 503.
+
+Previously committed movements can be replayed
+without contacting Product Catalog.
+
+See the [Resilience Validation Runbook](../../docs/runbooks/resilience-validation.md)
+for validation instructions.
