@@ -47,10 +47,22 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+
+import org.junit.jupiter.api.BeforeEach;
+
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
+
+import org.springframework.beans.factory.annotation.Qualifier;
+
+import java.util.concurrent.atomic.AtomicInteger;
+
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("local")
 @Testcontainers
+@Execution(ExecutionMode.SAME_THREAD)
 class InventoryIntegrationTest {
 
     private static final String BASE =
@@ -67,6 +79,17 @@ class InventoryIntegrationTest {
 
     private static final UUID UNAVAILABLE_PRODUCT =
             UUID.fromString("00000000-0000-4000-8000-000000000003");
+
+    private static final UUID SLOW_PRODUCT =
+            UUID.fromString(
+                    "00000000-0000-4000-8000-000000000004"
+            );
+
+    private static final AtomicInteger CATALOG_CALLS =
+            new AtomicInteger();
+
+    private static final AtomicReference<UUID> FAILING_PRODUCT =
+            new AtomicReference<>();
 
     private static final AtomicReference<String> LAST_AUTHORIZATION =
             new AtomicReference<>();
@@ -85,6 +108,22 @@ class InventoryIntegrationTest {
 
     @Autowired
     ObjectMapper mapper;
+
+    @Autowired
+    @Qualifier("catalogCircuitBreaker")
+    CircuitBreaker circuitBreaker;
+
+    @BeforeEach
+    void resetResilienceState() {
+
+        circuitBreaker.reset();
+
+        CATALOG_CALLS.set(0);
+
+        FAILING_PRODUCT.set(null);
+
+        LAST_AUTHORIZATION.set(null);
+    }
 
     @DynamicPropertySource
     static void properties(
@@ -119,6 +158,36 @@ class InventoryIntegrationTest {
         registry.add(
                 "stockflow.catalog.grpc.port",
                 CATALOG::getPort
+        );
+
+        registry.add(
+        "stockflow.catalog.grpc.timeout-ms",
+        () -> 2000
+        );
+
+        registry.add(
+                "stockflow.catalog.resilience.window-size",
+                () -> 10
+        );
+
+        registry.add(
+                "stockflow.catalog.resilience.minimum-calls",
+                () -> 5
+        );
+
+        registry.add(
+                "stockflow.catalog.resilience.failure-rate",
+                () -> 50
+        );
+
+        registry.add(
+                "stockflow.catalog.resilience.open-wait-seconds",
+                () -> 5
+        );
+
+        registry.add(
+                "stockflow.catalog.resilience.half-open-calls",
+                () -> 2
         );
     }
 
@@ -423,6 +492,305 @@ class InventoryIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(2));
     }
 
+    @Test
+    void shouldHandleRealGrpcDeadlineWithoutPersistingMovement()
+            throws Exception {
+
+        String token = fullToken(UUID.randomUUID());
+
+        // Warm up the gRPC connection.
+
+        UUID healthyProduct = UUID.randomUUID();
+
+        register(
+                token,
+                UUID.randomUUID(),
+                healthyProduct,
+                "IN",
+                10
+        ).andExpect(status().isCreated());
+
+        int callsBeforeTimeout = CATALOG_CALLS.get();
+
+        UUID movementId = UUID.randomUUID();
+
+        register(
+                token,
+                movementId,
+                SLOW_PRODUCT,
+                "IN",
+                20
+        )
+                .andExpect(status().isServiceUnavailable())
+
+                .andExpect(jsonPath("$.code")
+                        .value("CATALOG_UNAVAILABLE"))
+
+                .andExpect(result ->
+                        assertThat(
+                                result.getResponse()
+                                        .getContentAsString()
+                        ).contains("configured deadline")
+                );
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(callsBeforeTimeout + 1);
+
+        assertThat(
+                circuitBreaker.getMetrics()
+                        .getNumberOfFailedCalls()
+        ).isEqualTo(1);
+
+        assertThat(circuitBreaker.getState())
+                .isEqualTo(CircuitBreaker.State.CLOSED);
+
+        mockMvc.perform(
+                get(BASE + "/items/{id}", SLOW_PRODUCT)
+                        .header("Authorization", "Bearer " + token)
+        ).andExpect(status().isNotFound());
+
+        mockMvc.perform(
+                get(BASE + "/movements")
+                        .header("Authorization", "Bearer " + token)
+                        .param("productId", SLOW_PRODUCT.toString())
+        )
+                .andExpect(status().isOk())
+
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void shouldNotOpenCircuitForMissingProducts()
+            throws Exception {
+
+        String token = fullToken(UUID.randomUUID());
+
+        for (int i = 0; i < 5; i++) {
+
+            register(
+                    token,
+                    UUID.randomUUID(),
+                    MISSING_PRODUCT,
+                    "IN",
+                    10
+            )
+                    .andExpect(status().isNotFound())
+
+                    .andExpect(jsonPath("$.code")
+                            .value("PRODUCT_NOT_FOUND"));
+        }
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(5);
+
+        assertThat(
+                circuitBreaker.getMetrics()
+                        .getNumberOfFailedCalls()
+        ).isZero();
+
+        assertThat(
+                circuitBreaker.getMetrics()
+                        .getNumberOfBufferedCalls()
+        ).isZero();
+
+        assertThat(circuitBreaker.getState())
+                .isEqualTo(CircuitBreaker.State.CLOSED);
+
+        UUID validProduct = UUID.randomUUID();
+
+        register(
+                token,
+                UUID.randomUUID(),
+                validProduct,
+                "IN",
+                15
+        )
+                .andExpect(status().isCreated())
+
+                .andExpect(jsonPath("$.quantityAfter").value(15));
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(6);
+    }
+
+    @Test
+    void shouldOpenCircuitPreserveInventoryAndRecover()
+            throws Exception {
+
+        String token = fullToken(UUID.randomUUID());
+
+        UUID productId = UUID.randomUUID();
+
+        UUID initialMovement = UUID.randomUUID();
+
+        // 1. Register initial stock.
+
+        register(
+                token,
+                initialMovement,
+                productId,
+                "IN",
+                100
+        )
+                .andExpect(status().isCreated())
+
+                .andExpect(jsonPath("$.quantityAfter").value(100));
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(1);
+
+        // 2. Simulate Product Catalog failures.
+
+        FAILING_PRODUCT.set(productId);
+
+        for (int i = 0; i < 4; i++) {
+
+            register(
+                    token,
+                    UUID.randomUUID(),
+                    productId,
+                    "IN",
+                    20
+            )
+                    .andExpect(status().isServiceUnavailable())
+
+                    .andExpect(jsonPath("$.code")
+                            .value("CATALOG_UNAVAILABLE"));
+        }
+
+        // One success and four failures:
+        // failure rate = 80%.
+
+        assertThat(circuitBreaker.getState())
+                .isEqualTo(CircuitBreaker.State.OPEN);
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(5);
+
+        // 3. Verify that the open circuit rejects new RPCs.
+
+        int callsBeforeRejection = CATALOG_CALLS.get();
+
+        UUID rejectedMovement = UUID.randomUUID();
+
+        register(
+                token,
+                rejectedMovement,
+                productId,
+                "IN",
+                50
+        )
+                .andExpect(status().isServiceUnavailable())
+
+                .andExpect(jsonPath("$.code")
+                        .value("CATALOG_UNAVAILABLE"));
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(callsBeforeRejection);
+
+        // 4. Replay an existing movement while the circuit is open.
+
+        register(
+                token,
+                initialMovement,
+                productId,
+                "IN",
+                100
+        )
+                .andExpect(status().isOk())
+
+                .andExpect(header().string(
+                        "Idempotent-Replayed",
+                        "true"
+                ))
+
+                .andExpect(jsonPath("$.quantityAfter").value(100));
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(callsBeforeRejection);
+
+        // 5. Verify inventory consistency.
+
+        mockMvc.perform(
+                get(BASE + "/items/{id}", productId)
+                        .header("Authorization", "Bearer " + token)
+        )
+                .andExpect(status().isOk())
+
+                .andExpect(jsonPath("$.quantity").value(100));
+
+        mockMvc.perform(
+                get(BASE + "/movements")
+                        .header("Authorization", "Bearer " + token)
+                        .param("productId", productId.toString())
+        )
+                .andExpect(status().isOk())
+
+                .andExpect(jsonPath("$.length()").value(1));
+
+        // 6. Restore the simulated dependency.
+
+        FAILING_PRODUCT.set(null);
+
+        // Wait for the configured open-state duration.
+
+        Thread.sleep(5200);
+
+        // 7. Retry the previously rejected movement.
+
+        register(
+                token,
+                rejectedMovement,
+                productId,
+                "IN",
+                50
+        )
+                .andExpect(status().isCreated())
+
+                .andExpect(jsonPath("$.quantityAfter").value(150));
+
+        assertThat(circuitBreaker.getState())
+                .isEqualTo(CircuitBreaker.State.HALF_OPEN);
+
+        // 8. Execute the second recovery request.
+
+        register(
+                token,
+                UUID.randomUUID(),
+                productId,
+                "OUT",
+                10
+        )
+                .andExpect(status().isCreated())
+
+                .andExpect(jsonPath("$.quantityAfter").value(140));
+
+        assertThat(circuitBreaker.getState())
+                .isEqualTo(CircuitBreaker.State.CLOSED);
+
+        assertThat(CATALOG_CALLS.get())
+                .isEqualTo(callsBeforeRejection + 2);
+
+        // 9. Verify the final persisted inventory.
+
+        mockMvc.perform(
+                get(BASE + "/items/{id}", productId)
+                        .header("Authorization", "Bearer " + token)
+        )
+                .andExpect(status().isOk())
+
+                .andExpect(jsonPath("$.quantity").value(140));
+
+        mockMvc.perform(
+                get(BASE + "/movements")
+                        .header("Authorization", "Bearer " + token)
+                        .param("productId", productId.toString())
+        )
+                .andExpect(status().isOk())
+
+                .andExpect(jsonPath("$.length()").value(3));
+    }
+
     private ResultActions register(
             String token, UUID movementId, UUID productId,
             String type, int quantity
@@ -490,6 +858,27 @@ class InventoryIntegrationTest {
                                 StreamObserver<ValidateProductResponse> observer
                         ) {
                             UUID productId = UUID.fromString(request.getProductId());
+
+                            CATALOG_CALLS.incrementAndGet();
+
+                            if (SLOW_PRODUCT.equals(productId)) {
+
+                                // Deliberately leave the RPC without a response.
+                                // The client deadline must terminate the request.
+
+                                return;
+                            }
+
+                            if (productId.equals(FAILING_PRODUCT.get())) {
+
+                                observer.onError(
+                                        Status.UNAVAILABLE
+                                                .withDescription("Simulated dependency failure")
+                                                .asRuntimeException()
+                                );
+
+                                return;
+                            }
 
                             if (MISSING_PRODUCT.equals(productId)) {
                                 observer.onError(Status.NOT_FOUND
