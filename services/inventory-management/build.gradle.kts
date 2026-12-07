@@ -57,6 +57,9 @@ dependencies {
     testImplementation("org.testcontainers:junit-jupiter")
     testImplementation("org.testcontainers:postgresql")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+
+    // Architecture testing
+    testImplementation("com.tngtech.archunit:archunit:1.4.1")
 }
 
 sourceSets {
