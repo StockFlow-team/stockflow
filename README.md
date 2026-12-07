@@ -520,3 +520,9 @@ of these shared packages.
 
 - [Engineering Standards](docs/standards/engineering-standards.md)
 - [ADR-001: Monorepo Orchestration](docs/adr/ADR-001-monorepo-orchestration.md)
+
+### Microservices Architecture and Resilience
+
+- [Microservices Architecture and Resilience](docs/architecture/microservices-resilience.md)
+- [ADR-002: Synchronous Communication Resilience](docs/adr/ADR-002-synchronous-communication-resilience.md)
+- [Resilience Validation Runbook](docs/runbooks/resilience-validation.md)
