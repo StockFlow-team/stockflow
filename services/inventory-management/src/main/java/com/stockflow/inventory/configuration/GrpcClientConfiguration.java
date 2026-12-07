@@ -23,6 +23,7 @@ public class GrpcClientConfiguration {
         return ManagedChannelBuilder
                 .forAddress(host, port)
                 .usePlaintext()
+                .disableRetry()
                 .build();
     }
 

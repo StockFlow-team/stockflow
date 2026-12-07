@@ -60,6 +60,9 @@ dependencies {
 
     // Architecture testing
     testImplementation("com.tngtech.archunit:archunit:1.4.1")
+
+    // Downstream communication resilience
+    implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.4.0")
 }
 
 sourceSets {

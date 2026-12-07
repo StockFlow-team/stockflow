@@ -1,4 +1,3 @@
-
 package com.stockflow.inventory.adapter.out.grpc;
 
 import com.stockflow.contracts.catalog.v1.ProductCatalogServiceGrpc;
@@ -8,16 +7,21 @@ import com.stockflow.inventory.application.port.out.ProductGateway;
 import com.stockflow.inventory.configuration.JwtIdentity;
 import com.stockflow.inventory.domain.exception.InventoryException;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+
 import io.grpc.Metadata;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -33,6 +37,8 @@ public class GrpcProductGateway implements ProductGateway {
     private final ProductCatalogServiceGrpc
             .ProductCatalogServiceBlockingStub catalogStub;
 
+    private final CircuitBreaker circuitBreaker;
+
     private final long timeoutMs;
 
     public GrpcProductGateway(
@@ -40,9 +46,24 @@ public class GrpcProductGateway implements ProductGateway {
                     .ProductCatalogServiceBlockingStub catalogStub,
 
             @Value("${stockflow.catalog.grpc.timeout-ms}")
-            long timeoutMs
+            long timeoutMs,
+
+            @Qualifier("catalogCircuitBreaker")
+            CircuitBreaker circuitBreaker
     ) {
-        this.catalogStub = catalogStub;
+
+        if (timeoutMs <= 0) {
+            throw new IllegalArgumentException(
+                    "Catalog gRPC timeout must be positive"
+            );
+        }
+
+        this.catalogStub =
+                Objects.requireNonNull(catalogStub);
+
+        this.circuitBreaker =
+                Objects.requireNonNull(circuitBreaker);
+
         this.timeoutMs = timeoutMs;
     }
 
@@ -51,6 +72,9 @@ public class GrpcProductGateway implements ProductGateway {
             UUID tenantId,
             UUID productId
     ) {
+
+        Objects.requireNonNull(tenantId);
+        Objects.requireNonNull(productId);
 
         Authentication authentication =
                 SecurityContextHolder.getContext()
@@ -96,58 +120,97 @@ public class GrpcProductGateway implements ProductGateway {
 
         try {
 
-            var response = catalogStub
-                    .withInterceptors(
-                            MetadataUtils.newAttachHeadersInterceptor(
-                                    metadata
-                            )
+            return circuitBreaker.executeSupplier(
+                    () -> validateProduct(
+                            request,
+                            metadata,
+                            productId
                     )
-                    .withDeadlineAfter(
-                            timeoutMs,
-                            TimeUnit.MILLISECONDS
-                    )
-                    .validateProduct(request);
+            );
 
-            if (!productId.toString().equals(
-                    response.getProductId()
-            )) {
+        } catch (CallNotPermittedException exception) {
 
-                throw new InventoryException(
-                        InventoryException.Code.CATALOG_UNAVAILABLE,
-                        "Invalid response from Product Catalog"
-                );
-            }
-
-            return response.getActive();
+            throw new InventoryException(
+                    InventoryException.Code.CATALOG_UNAVAILABLE,
+                    "Product Catalog is temporarily unavailable. "
+                            + "Please try again later."
+            );
 
         } catch (StatusRuntimeException exception) {
 
-            throw switch (exception.getStatus().getCode()) {
-
-                case NOT_FOUND -> new InventoryException(
-                        InventoryException.Code.PRODUCT_NOT_FOUND,
-                        "Product was not found for the tenant"
-                );
-
-                case UNAUTHENTICATED -> new InventoryException(
-                        InventoryException.Code.UNAUTHENTICATED,
-                        "Product Catalog rejected authentication"
-                );
-
-                case PERMISSION_DENIED -> new InventoryException(
-                        InventoryException.Code.CATALOG_ACCESS_DENIED,
-                        "Product validation is not authorized"
-                );
-
-                case INVALID_ARGUMENT -> new IllegalArgumentException(
-                        "Invalid product reference"
-                );
-
-                default -> new InventoryException(
-                        InventoryException.Code.CATALOG_UNAVAILABLE,
-                        "Product Catalog is temporarily unavailable"
-                );
-            };
+            throw mapGrpcFailure(exception);
         }
+    }
+
+    private boolean validateProduct(
+            ValidateProductRequest request,
+            Metadata metadata,
+            UUID expectedProductId
+    ) {
+
+        var response = catalogStub
+
+                .withInterceptors(
+                        MetadataUtils.newAttachHeadersInterceptor(
+                                metadata
+                        )
+                )
+
+                .withDeadlineAfter(
+                        timeoutMs,
+                        TimeUnit.MILLISECONDS
+                )
+
+                .validateProduct(request);
+
+        if (!expectedProductId.toString().equals(
+                response.getProductId()
+        )) {
+
+            throw new InventoryException(
+                    InventoryException.Code.CATALOG_UNAVAILABLE,
+                    "Invalid response from Product Catalog"
+            );
+        }
+
+        return response.getActive();
+    }
+
+    private RuntimeException mapGrpcFailure(
+            StatusRuntimeException exception
+    ) {
+
+        return switch (exception.getStatus().getCode()) {
+
+            case NOT_FOUND -> new InventoryException(
+                    InventoryException.Code.PRODUCT_NOT_FOUND,
+                    "Product was not found for the tenant"
+            );
+
+            case UNAUTHENTICATED -> new InventoryException(
+                    InventoryException.Code.UNAUTHENTICATED,
+                    "Product Catalog rejected authentication"
+            );
+
+            case PERMISSION_DENIED -> new InventoryException(
+                    InventoryException.Code.CATALOG_ACCESS_DENIED,
+                    "Product validation is not authorized"
+            );
+
+            case INVALID_ARGUMENT -> new IllegalArgumentException(
+                    "Invalid product reference"
+            );
+
+            case DEADLINE_EXCEEDED -> new InventoryException(
+                    InventoryException.Code.CATALOG_UNAVAILABLE,
+                    "Product Catalog did not respond within "
+                            + "the configured deadline"
+            );
+
+            default -> new InventoryException(
+                    InventoryException.Code.CATALOG_UNAVAILABLE,
+                    "Product Catalog is temporarily unavailable"
+            );
+        };
     }
 }
