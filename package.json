@@ -1,0 +1,19 @@
+{
+  "devDependencies": {
+    "turbo": "2.11.14"
+  },
+  "name": "stockflow",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.12.1",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "dev": "turbo run dev",
+    "test": "turbo run test"
+  }
+}
