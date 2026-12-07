@@ -1,21 +1,28 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
+  "globalDependencies": [
+    "packages/*/src/**",
+    "packages/*/package.json"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        ".env*",
-        "$TURBO_ROOT$/packages/types/src/**"
+        ".env*"
       ],
-      "outputs": ["dist/**"],
-      "env": ["VITE_*"]
+      "outputs": [
+        "dist/**"
+      ],
+      "env": [
+        "VITE_*"
+      ]
     },
     "lint": {
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/types/src/**"
-      ],
+      "outputs": []
+    },
+    "test": {
+      "cache": false,
       "outputs": []
     },
     "dev": {

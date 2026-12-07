@@ -96,6 +96,9 @@ jobs:
       - name: Execute frontend lint
         run: npm run lint
 
+      - name: Execute frontend unit tests
+        run: npm run test
+
       - name: Build frontend workspaces
         run: npm run build
 
