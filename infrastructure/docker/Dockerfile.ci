@@ -1,0 +1,16 @@
+# StockFlow CI artifact packaging
+FROM eclipse-temurin:21-jre-jammy
+
+ARG JAR_FILE
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY ${JAR_FILE} /app/application.jar
+
+USER 10001:10001
+
+ENTRYPOINT ["java", "-jar", "/app/application.jar"]
