@@ -526,3 +526,10 @@ of these shared packages.
 - [Microservices Architecture and Resilience](docs/architecture/microservices-resilience.md)
 - [ADR-002: Synchronous Communication Resilience](docs/adr/ADR-002-synchronous-communication-resilience.md)
 - [Resilience Validation Runbook](docs/runbooks/resilience-validation.md)
+
+### CI/CD and Release Governance
+
+- [CI/CD Pipeline Architecture](docs/architecture/cicd-pipeline.md)
+- [ADR-003: CI Artifact Reuse](docs/adr/ADR-003-ci-artifact-reuse.md)
+- [Release Governance](docs/governance/release-governance.md)
+- [Pipeline Validation Runbook](docs/runbooks/pipeline-validation.md)
