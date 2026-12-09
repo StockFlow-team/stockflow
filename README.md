@@ -533,3 +533,10 @@ of these shared packages.
 - [ADR-003: CI Artifact Reuse](docs/adr/ADR-003-ci-artifact-reuse.md)
 - [Release Governance](docs/governance/release-governance.md)
 - [Pipeline Validation Runbook](docs/runbooks/pipeline-validation.md)
+
+### Container Artifact Management
+
+- [Container Artifact Management](docs/architecture/container-artifact-management.md)
+- [ADR-004: Immutable Container Artifacts](docs/adr/ADR-004-immutable-container-artifacts.md)
+- [Container Release Policy](docs/governance/container-release-policy.md)
+- [ECR Publishing Runbook](docs/runbooks/ecr-publishing.md)
