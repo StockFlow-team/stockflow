@@ -356,6 +356,113 @@ jobs:
           K6_REPORT: ${{ runner.temp }}/k6-summary.json
         run: k6 run tests/quality/load.js
 
+      - name: Export validated container images
+        if: ${{ success() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'feature/STF-30-ecr-immutable-artifacts')) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          OUTPUT="$RUNNER_TEMP/stockflow-validated-images"
+
+          mkdir -p "$OUTPUT"
+
+          TAG="sha-${GITHUB_SHA}-run-${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
+
+          printf '%s\n' \
+            "$GITHUB_SHA" \
+            "$GITHUB_RUN_ID" \
+            "$GITHUB_RUN_ATTEMPT" \
+            "$GITHUB_EVENT_NAME" \
+            "$GITHUB_REF" \
+            "$GITHUB_REPOSITORY" \
+            > "$OUTPUT/build-source.txt"
+
+          printf 'service\timage\timageId\tplatform\n' \
+            > "$OUTPUT/images.tsv"
+
+          IMAGES=()
+
+          CONTAINERS=$(docker ps -q)
+
+          test -n "$CONTAINERS"
+
+          for SERVICE in product-catalog inventory-management; do
+
+            SOURCE="stockflow/$SERVICE:0.1.0-local"
+
+            TARGET="stockflow-ci/$SERVICE:$TAG"
+
+            IMAGE_ID=$(docker image inspect \
+              --format '{{.Id}}' "$SOURCE")
+
+            PLATFORM=$(docker image inspect \
+              --format '{{.Os}}/{{.Architecture}}' "$SOURCE")
+
+            REVISION=$(docker image inspect \
+              --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+              "$SOURCE")
+
+            test "$REVISION" = "$GITHUB_SHA"
+
+            test "$PLATFORM" = "linux/amd64"
+
+            RUNNING_MATCH=false
+
+            for CONTAINER in $CONTAINERS; do
+
+              RUNNING_IMAGE=$(docker inspect \
+                --format '{{.Image}}' "$CONTAINER")
+
+              if [ "$RUNNING_IMAGE" = "$IMAGE_ID" ]; then
+                RUNNING_MATCH=true
+                break
+              fi
+
+            done
+
+            test "$RUNNING_MATCH" = true
+
+            docker image tag "$SOURCE" "$TARGET"
+
+            printf '%s\t%s\t%s\t%s\n' \
+              "$SERVICE" \
+              "$TARGET" \
+              "$IMAGE_ID" \
+              "$PLATFORM" \
+              >> "$OUTPUT/images.tsv"
+
+            IMAGES+=("$TARGET")
+
+          done
+
+          docker image save "${IMAGES[@]}" \
+            | gzip -1 \
+            > "$OUTPUT/stockflow-images.tar.gz"
+
+          cd "$OUTPUT"
+
+          sha256sum \
+            stockflow-images.tar.gz \
+            images.tsv \
+            build-source.txt \
+            > SHA256SUMS
+
+          sha256sum --check SHA256SUMS
+
+          ls -lh
+
+          echo "Validated container images exported successfully."
+
+      - name: Upload validated container images
+        if: ${{ success() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'feature/STF-30-ecr-immutable-artifacts')) }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: stockflow-validated-images-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stockflow-validated-images/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
       - name: Upload functional evidence
         if: always()
         uses: actions/upload-artifact@v6
