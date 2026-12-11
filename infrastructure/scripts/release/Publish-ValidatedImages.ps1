@@ -599,49 +599,107 @@ try {
         Write-Host "Registry image verified: $DigestReference"
     }
 
-    Write-Host "`n=== RELEASE MANIFEST ==="
+        Write-Host "`n=== RELEASE MANIFEST ==="
 
-    $Manifest = [ordered]@{
-        schemaVersion = 1
-        project = "StockFlow"
-        targetEnvironment = "QA"
-        awsAccount = $ExpectedAccount
-        awsRegion = $Region
-        sourceRepository = $Repository
-        sourceCommit = $SourceCommit
-        workflowRunId = $RunId
-        workflowRunNumber = $Run.run_number
-        workflowAttempt = $Attempt
-        workflowUrl = $Run.html_url
-        artifactName = $ArtifactName
-        artifactDigest = $Artifact.digest
-        verifiedAtUtc = (
-            Get-Date
-        ).ToUniversalTime().ToString("o")
-        status = "PUBLISHED_AND_VERIFIED"
-        deploymentStatus = "NOT_DEPLOYED"
-        services = $PublishedServices
+    try {
+
+        Write-Host "[1/5] Preparing release metadata..."
+
+        $Manifest = [ordered]@{
+            schemaVersion = 1
+            project = "StockFlow"
+            targetEnvironment = "QA"
+            awsAccount = [string]$ExpectedAccount
+            awsRegion = [string]$Region
+            sourceRepository = [string]$Repository
+            sourceCommit = [string]$SourceCommit
+            workflowRunId = [string]$RunId
+            workflowRunNumber = [int]$Run.run_number
+            workflowAttempt = [int]$Attempt
+            workflowUrl = [string]$Run.html_url
+            artifactName = [string]$ArtifactName
+            artifactDigest = [string]$Artifact.digest
+            verifiedAtUtc = [DateTime]::UtcNow.ToString("o")
+            status = "PUBLISHED_AND_VERIFIED"
+            deploymentStatus = "NOT_DEPLOYED"
+            services = $PublishedServices
+        }
+
+        Write-Host "[2/5] Serializing release metadata..."
+
+        $ManifestJson = ConvertTo-Json `
+            -InputObject $Manifest `
+            -Depth 10 `
+            -ErrorAction Stop
+
+        Write-Host "[3/5] Preparing manifest directory..."
+
+        [System.IO.Directory]::CreateDirectory(
+            $ManifestDirectory
+        ) | Out-Null
+
+        $ManifestName = "release-{0}-a{1}.json" -f `
+            $RunId, $Attempt
+
+        $ManifestPath = Join-Path `
+            $ManifestDirectory `
+            $ManifestName
+
+        $TemporaryManifestPath = "$ManifestPath.tmp"
+
+        Write-Host "[4/5] Writing release manifest..."
+
+        [System.IO.File]::WriteAllText(
+            $TemporaryManifestPath,
+            $ManifestJson,
+            [System.Text.UTF8Encoding]::new($false)
+        )
+
+        Write-Host "[5/5] Verifying saved manifest..."
+
+        $SavedManifest = Get-Content `
+            -LiteralPath $TemporaryManifestPath `
+            -Raw |
+            ConvertFrom-Json
+
+        if (
+            $SavedManifest.sourceCommit -ne $SourceCommit -or
+            $SavedManifest.workflowRunId -ne $RunId
+        ) {
+            throw "Saved manifest metadata verification failed."
+        }
+
+        foreach ($Service in $Services) {
+
+            if (
+                $SavedManifest.services.$Service.digest -ne
+                $PublishedServices[$Service].digest
+            ) {
+                throw "Manifest digest mismatch: $Service"
+            }
+        }
+
+        Move-Item `
+            -LiteralPath $TemporaryManifestPath `
+            -Destination $ManifestPath `
+            -Force `
+            -ErrorAction Stop
+
+        Write-Host "`nPUBLISHING SUCCESSFUL"
+
+        Write-Host "Release manifest: $ManifestPath"
+
+    } catch {
+
+        Write-Host "`nMANIFEST GENERATION FAILED" `
+            -ForegroundColor Red
+
+        Write-Host $_.Exception.Message
+
+        Write-Host $_.ScriptStackTrace
+
+        throw
     }
-
-    New-Item `
-        -ItemType Directory `
-        -Force `
-        -Path $ManifestDirectory |
-        Out-Null
-
-    $ManifestPath = Join-Path `
-        $ManifestDirectory `
-        "release-$RunId-a$Attempt.json"
-
-    $Manifest |
-        ConvertTo-Json -Depth 10 |
-        Set-Content `
-            -LiteralPath $ManifestPath `
-            -Encoding utf8
-
-    Write-Host "`nPUBLISHING SUCCESSFUL"
-
-    Write-Host "Release manifest: $ManifestPath"
 
 } finally {
 
