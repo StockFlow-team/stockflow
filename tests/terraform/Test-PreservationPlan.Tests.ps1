@@ -167,5 +167,93 @@ Test-Case 'foundation rejects drift' 1 {
     $plan.resource_drift = @($observed)
 } $foundation
 Test-Case 'foundation rejects drift exceptions' 1 $addFoundation ($foundation + $reviewed)
+
+$release = @{ QaCatalog = 'Deployment'; ApprovedCatalogDigest = 'sha256:' + ('a' * 64) }
+$catalog = {
+    $plan.applyable = $true
+    $plan.variables = @{ catalog = @{ value = @{
+        approved_image_digest = $release.ApprovedCatalogDigest; academy_allows_labrole = $true
+    } } }
+    foreach ($n in 2..36) {
+        $plan.resource_changes += @{ mode = 'managed'; address = "base[$n]"; change = $change }
+    }
+    $additions = @(
+        'aws_cloudwatch_log_group.catalog[0]', 'aws_db_instance.catalog[0]',
+        'aws_db_parameter_group.catalog[0]', 'aws_db_subnet_group.catalog[0]',
+        'aws_security_group.workload_endpoints[0]', 'aws_vpc_endpoint.layers[0]',
+        'aws_vpc_security_group_egress_rule.catalog_https[0]', 'aws_vpc_security_group_egress_rule.catalog_layers[0]',
+        'aws_vpc_security_group_ingress_rule.workload_https["catalog"]',
+        'aws_vpc_security_group_ingress_rule.workload_https["web"]',
+        'terraform_data.catalog_init[0]', 'module.catalog[0].aws_ecs_task_definition.this',
+        'module.catalog[0].aws_ecs_service.this'
+        foreach ($name in 'app','flyway','jwt','tls') { 'aws_secretsmanager_secret.catalog["{0}"]' -f $name }
+        foreach ($name in 'ecr.api','ecr.dkr','logs','secretsmanager') { 'aws_vpc_endpoint.workload["{0}"]' -f $name }
+    )
+    foreach ($resource in $additions) {
+        $after = @{ region = 'us-east-1' }
+        $provider = 'registry.terraform.io/hashicorp/aws'
+        switch ($resource) {
+            'terraform_data.catalog_init[0]' { $provider = 'terraform.io/builtin/terraform' }
+            'aws_db_instance.catalog[0]' {
+                $after += @{
+                    engine = 'postgres'; engine_version = '17'; instance_class = 'db.t4g.micro'
+                    allocated_storage = 20; storage_type = 'gp2'; monitoring_interval = 0
+                    publicly_accessible = $false; storage_encrypted = $true
+                    deletion_protection = $true; manage_master_user_password = $true
+                }
+            }
+            'module.catalog[0].aws_ecs_task_definition.this' {
+                $after += @{ execution_role_arn = 'arn:aws:iam::020096734544:role/LabRole'
+                    cpu = '512'; memory = '1024'; network_mode = 'awsvpc' }
+            }
+            'module.catalog[0].aws_ecs_service.this' {
+                $after += @{ desired_count = 1; launch_type = 'FARGATE'; enable_execute_command = $false
+                    network_configuration = @(@{ assign_public_ip = $false }) }
+            }
+        }
+        $plan.resource_changes += @{ mode = 'managed'; address = $resource; provider_name = $provider
+            change = @{ actions = @('create'); after = $after } }
+    }
+    $plan.checks = @(@{
+        address = @{ kind = 'var'; to_display = 'module.catalog.var.secret_refs' }; status = 'unknown'
+        instances = @(@{ address = @{ to_display = 'module.catalog[0].var.secret_refs' }; status = 'unknown' })
+    })
+    foreach ($key in 'catalog_database','catalog_service') {
+        $plan.output_changes[$key] = @{ actions = @('create'); after_sensitive = $false }
+    }
+}
+Test-Case 'private catalog from foundation' 0 $catalog $release
+Test-Case 'reject unsupported Academy RDS storage' 1 {
+    & $catalog
+    $db = $plan.resource_changes | Where-Object address -EQ 'aws_db_instance.catalog[0]'
+    $db.change.after.storage_type = 'gp3'
+} $release
+Test-Case 'reject Academy enhanced monitoring' 1 {
+    & $catalog
+    $db = $plan.resource_changes | Where-Object address -EQ 'aws_db_instance.catalog[0]'
+    $db.change.after.monitoring_interval = 60
+} $release
+Test-Case 'reject unapproved digest' 1 {
+    & $catalog
+    $plan.variables.catalog.value.approved_image_digest = 'sha256:' + ('b' * 64)
+} $release
+Test-Case 'reject unresolved image checks' 1 {
+    & $catalog
+    $plan.checks[0].address.to_display = 'module.catalog.var.image'
+} $release
+Test-Case 'reject catalog task role' 1 {
+    & $catalog
+    $td = $plan.resource_changes | Where-Object address -Like '*aws_ecs_task_definition.this'
+    $td.change.after.task_role_arn = $td.change.after.execution_role_arn
+} $release
+Test-Case 'reject public catalog' 1 {
+    & $catalog
+    $svc = $plan.resource_changes | Where-Object address -Like '*aws_ecs_service.this'
+    $svc.change.after.network_configuration[0].assign_public_ip = $true
+} $release
+Test-Case 'reject existing update with catalog' 1 {
+    & $catalog
+    $change.actions = @('update')
+} $release
 "Passed $passed preservation tests."
 exit 0
