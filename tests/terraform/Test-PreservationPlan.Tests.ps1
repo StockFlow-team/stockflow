@@ -1,0 +1,113 @@
+$ErrorActionPreference = 'Stop'
+$validator = Join-Path $PSScriptRoot '../../infrastructure/scripts/terraform/Test-PreservationPlan.ps1'
+$canary = 'PRIVATE_VALUE_MUST_NEVER_APPEAR'
+$address = 'module.registry.aws_ecr_repository.this["example/repo"]'
+$source = 'aws_ecr_repository.old'
+$import = @{ ExpectedImports = @{ $address = 'example/repo' } }
+$move = @{ ExpectedMoves = @{ $source = $address } }
+$newOutput = @{ ExpectedNewOutputs = @('names') }
+$passed = 0
+
+# Mock only the native command. The CLI entry point, parsing and exit codes are real.
+function terraform {
+    if ($args.Count -ne 3 -or $args[0] -cne 'show' -or $args[1] -cne '-json' -or
+        $args[2] -ne $PSCommandPath) { throw 'Unexpected invocation' }
+    $global:LASTEXITCODE = $nativeExit
+    if ($nativeExit) { Write-Error $canary -ErrorAction Continue }
+    $payload
+}
+
+function Test-Case {
+    param(
+        [string]$Name, [int]$Expected, [scriptblock]$Modify = {},
+        [hashtable]$Options = @{}, [int]$NativeExit = 0,
+        [string]$Path = $PSCommandPath, [string]$Raw
+    )
+    $change = @{ actions = @('no-op'); before = @{ note = $canary }; after = @{ note = $canary } }
+    $item = @{ mode = 'managed'; address = $address; change = $change }
+    $plan = @{
+        format_version = '1.2'; terraform_version = '1.17.2'
+        configuration = @{ root_module = @{} }; planned_values = @{}
+        complete = $true; errored = $false; applyable = $false
+        resource_changes = @($item)
+        output_changes = @{ existing = @{ actions = @('no-op') } }
+    }
+    & $Modify
+    $payload = if ($Raw) { $Raw } else { ConvertTo-Json -InputObject $plan -Depth 12 }
+    $original = [Console]::Error
+    $errors = [IO.StringWriter]::new()
+    try {
+        [Console]::SetError($errors)
+        $messages = & $validator -PlanPath $Path @Options *>&1
+        $actual = $LASTEXITCODE
+    }
+    finally {
+        [Console]::SetError($original)
+        $errors.Dispose()
+    }
+    $text = ($messages -join ' ') + $errors.ToString()
+    if ($actual -ne $Expected -or $text.Contains($canary) -or
+        ($Expected -eq 0 -and !$text.Contains('Preservation passed')) -or
+        ($Expected -eq 1 -and !$text.Contains('Preservation rejected'))) {
+        throw "Failed $Name (expected $Expected, got $actual). Output withheld."
+    }
+    $script:passed++
+    "PASS $Name"
+}
+
+$importChange = { $change.importing = @{ id = 'example/repo' }; $plan.applyable = $true }
+$moveChange = { $item.previous_address = $source; $plan.applyable = $true }
+$addOutput = {
+    $plan.output_changes.names = @{ actions = @('create'); after_sensitive = $false }
+    $plan.applyable = $true
+}
+
+Test-Case 'no-op and sensitive data withheld' 0
+Test-Case 'expected move' 0 $moveChange $move
+Test-Case 'unexpected move' 1 $moveChange
+Test-Case 'missing move' 1 {} $move
+Test-Case 'wrong move destination' 1 $moveChange @{ ExpectedMoves = @{ $source = 'other' } }
+Test-Case 'approved import' 0 $importChange $import
+Test-Case 'unexpected import' 1 $importChange
+Test-Case 'missing import' 1 {} $import
+Test-Case 'different import ID' 1 $importChange @{ ExpectedImports = @{ $address = 'other' } }
+Test-Case 'case-sensitive address' 1 $importChange @{ ExpectedImports = @{ ($address.ToUpperInvariant()) = 'example/repo' } }
+Test-Case 'unknown import identity' 1 { $change.importing = @{}; $plan.applyable = $true } $import
+Test-Case 'duplicate address' 1 { $plan.resource_changes += $item }
+Test-Case 'approved new output' 0 $addOutput $newOutput
+Test-Case 'unapproved new output' 1 $addOutput
+Test-Case 'missing new output' 1 {} $newOutput
+Test-Case 'changed output' 1 { $plan.output_changes.existing.actions = @('update') }
+Test-Case 'data source read' 0 { $item.mode = 'data'; $change.actions = @('read') }
+foreach ($action in 'create', 'update', 'delete', 'forget', 'read', 'unknown') {
+    Test-Case "managed $action rejected" 1 { $change.actions = @($action) }
+}
+Test-Case 'replace destroy first' 1 { $change.actions = @('delete', 'create') }
+Test-Case 'replace create first' 1 { $change.actions = @('create', 'delete') }
+$observed = [ordered]@{
+    address = 'example.observed'; mode = 'managed'
+    change = [ordered]@{ actions = @('update'); before = @{ id = '1' }; after = @{ id = '2' } }
+}
+$review = ConvertTo-Json -InputObject @($observed) -Compress -Depth 12
+$hash = [Security.Cryptography.SHA256]::Create()
+$reviewed = @{ ReviewedDriftSha256 = [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($review))).Replace('-', '') }
+$hash.Dispose()
+Test-Case 'drift' 1 { $plan.resource_drift = @($observed) }
+Test-Case 'reviewed drift' 0 { $plan.resource_drift = @($observed) } $reviewed
+Test-Case 'missing reviewed drift' 1 {} $reviewed
+Test-Case 'different drift value' 1 { $observed.change.after.id = '3'; $plan.resource_drift = @($observed) } $reviewed
+Test-Case 'review cannot authorize an update' 1 { $observed.change.after.id = '2'; $plan.resource_drift = @($observed); $change.actions = @('update') } $reviewed
+Test-Case 'deferred' 1 { $plan.deferred_changes = @($item) }
+Test-Case 'action invocation' 1 { $plan.action_invocations = @($item) }
+Test-Case 'failed check' 1 { $plan.checks = @(@{ status = 'fail' }) }
+Test-Case 'malformed JSON withheld' 1 -Raw "{invalid $canary}"
+Test-Case 'unknown format' 1 { $plan.format_version = '2.0' }
+Test-Case 'incomplete' 1 { $plan.complete = $false }
+Test-Case 'invalid boolean' 1 { $plan.complete = 'true' }
+Test-Case 'errored' 1 { $plan.errored = $true }
+Test-Case 'missing resource changes' 1 { $plan.Remove('resource_changes') }
+Test-Case 'malformed action list' 1 { $change.actions = 'no-op' }
+Test-Case 'terraform command failed with valid JSON' 1 -NativeExit 1
+Test-Case 'missing file' 1 -Path "$PSCommandPath.absent"
+"Passed $passed preservation tests."
+exit 0

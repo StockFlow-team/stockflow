@@ -1,0 +1,84 @@
+name: StockFlow Terraform Quality
+
+on:
+  push:
+    branches: [develop, qa, main]
+    paths: &terraform-paths
+      - infrastructure/terraform/**
+      - infrastructure/scripts/terraform/**
+      - tests/terraform/**
+      - .github/workflows/terraform-quality.yml
+  pull_request:
+    branches: [develop, qa, main]
+    paths: *terraform-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stockflow-terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Offline infrastructure checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TF_IN_AUTOMATION: 'true'
+      TF_INPUT: 'false'
+      CHECKPOINT_DISABLE: '1'
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Read pinned Terraform version
+        id: terraform
+        shell: bash
+        run: |
+          version=$(cat infrastructure/terraform/.terraform-version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ steps.terraform.outputs.version }}
+          terraform_wrapper: false
+
+      - name: Check toolchain and formatting
+        working-directory: infrastructure/terraform
+        run: |
+          test "$(terraform version -json | jq -r .terraform_version)" = "$(cat .terraform-version)"
+          terraform fmt -check -recursive
+          cmp environments/qa/.terraform.lock.hcl environments/production/.terraform.lock.hcl
+
+      - name: Validate locked providers and both roots without a backend
+        working-directory: infrastructure/terraform
+        shell: bash
+        run: |
+          for environment in qa production; do
+            root="environments/$environment"
+            export TF_DATA_DIR="$RUNNER_TEMP/terraform-$environment"
+            terraform -chdir="$root" init -backend=false -lockfile=readonly
+            terraform -chdir="$root" validate
+          done
+          git diff --exit-code -- environments
+
+      - name: Check the ECR contract with a mock provider
+        working-directory: infrastructure/terraform
+        run: |
+          root="$RUNNER_TEMP/container-registry"
+          cp -R modules/container-registry "$root"
+          cp environments/qa/.terraform.lock.hcl "$root/"
+          terraform -chdir="$root" init -backend=false -lockfile=readonly
+          terraform -chdir="$root" validate
+          terraform -chdir="$root" test
+
+      - name: Test preservation checks
+        shell: pwsh
+        run: ./tests/terraform/Test-PreservationPlan.Tests.ps1
