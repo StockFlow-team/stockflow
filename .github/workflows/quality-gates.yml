@@ -280,6 +280,7 @@ jobs:
 
             docker buildx build --load \
               -f "$GITHUB_WORKSPACE/infrastructure/docker/Dockerfile.ci" \
+              --target "$SERVICE" \
               --build-arg "JAR_FILE=$SERVICE.jar" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
               -t "stockflow/$SERVICE:0.1.0-local" \
