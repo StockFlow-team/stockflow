@@ -15,14 +15,17 @@ USER 10001:10001
 
 ENTRYPOINT ["java", "-jar", "/app/application.jar"]
 
-# Update installed binaries from the seven affected Jammy source packages.
+# Update only installed binaries, including the Jammy GCC runtime (USN-9787-1).
 FROM packaged AS product-catalog
 USER root
 RUN apt-get -o APT::Update::Error-Mode=any update \
     && dpkg-query -W -f='${source:Package} ${binary:Package}\n' > /tmp/installed \
-    && awk '$1 ~ /^(krb5|openssl|sqlite3|perl|expat|glibc|cyrus-sasl2)$/ {print $2}' /tmp/installed > /tmp/patches \
+    && awk '$1 ~ /^(krb5|openssl|sqlite3|perl|expat|glibc|cyrus-sasl2|gcc-12)$/ {print $2}' /tmp/installed > /tmp/patches \
     && test -s /tmp/patches \
     && DEBIAN_FRONTEND=noninteractive xargs apt-get install -y --no-install-recommends --only-upgrade < /tmp/patches \
+    && for pkg in gcc-12-base libgcc-s1 libstdc++6; do \
+        dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '12.3.0-1ubuntu1~22.04.4' || exit 1; \
+    done \
     && rm -rf /tmp/installed /tmp/patches /var/lib/apt/lists/* \
     && install -d -m 0700 -o 10001 -g 10001 /app/runtime
 
