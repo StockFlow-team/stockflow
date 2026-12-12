@@ -540,3 +540,10 @@ of these shared packages.
 - [ADR-004: Immutable Container Artifacts](docs/adr/ADR-004-immutable-container-artifacts.md)
 - [Container Release Policy](docs/governance/container-release-policy.md)
 - [ECR Publishing Runbook](docs/runbooks/ecr-publishing.md)
+
+### Terraform Infrastructure
+
+- [Terraform Infrastructure](docs/architecture/terraform-infrastructure.md)
+- [ADR-005: Terraform Ownership and Remote State](docs/adr/ADR-005-terraform-modular-infrastructure.md)
+- [Infrastructure Change Policy](docs/governance/infrastructure-change-policy.md)
+- [Terraform Operations](docs/runbooks/terraform-operations.md)
