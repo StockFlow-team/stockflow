@@ -8,6 +8,9 @@ param(
     [hashtable]$ExpectedMoves = @{},
     [string[]]$ExpectedNewOutputs = @(),
 
+    # One additive QA change. Never combine with drift or migration exceptions.
+    [switch]$QaEcsFoundation,
+
     # Digest of a previously reviewed, complete drift array, including all values.
     # Omit for normal operation. Any addition, omission or difference rejects the plan.
     [string]$ReviewedDriftSha256
@@ -20,7 +23,39 @@ function Test-Address($Value) {
     return ($Value -is [string] -and -not [string]::IsNullOrWhiteSpace($Value))
 }
 
+function Get-QaFoundationAdditions {
+    $resources = @(
+        'aws_ecs_cluster.this'
+        'aws_ecs_cluster_capacity_providers.this'
+        foreach ($tier in 'application', 'database') {
+            'aws_route_table.private["{0}"]' -f $tier
+            foreach ($az in 'use1-az5', 'use1-az4') {
+                'aws_subnet.private["{0}-{1}"]' -f $tier, $az
+                'aws_route_table_association.private["{0}-{1}"]' -f $tier, $az
+            }
+        }
+        foreach ($group in 'catalog', 'inventory', 'catalog-db', 'inventory-db') {
+            'aws_security_group.this["{0}"]' -f $group
+        }
+        foreach ($link in 'catalog-db', 'inventory-db', 'grpc') {
+            'aws_vpc_security_group_ingress_rule.peer["{0}"]' -f $link
+            'aws_vpc_security_group_egress_rule.peer["{0}"]' -f $link
+        }
+    )
+    $resources | ForEach-Object { "module.ecs_foundation.$_" }
+}
+
 function Confirm-Preservation($Plan) {
+    $expectedCreates = @()
+    if ($QaEcsFoundation) {
+        $script:reason = 'QA foundation cannot use additional exceptions'
+        if ($ExpectedImports.Count -or $ExpectedMoves.Count -or $ExpectedNewOutputs.Count -or
+            $ReviewedDriftSha256) { throw 'Conflicting expectations' }
+        $expectedCreates = @(Get-QaFoundationAdditions)
+        $ExpectedNewOutputs = @('ecs_cluster_name', 'ecs_cluster_arn',
+            'private_application_subnet_ids', 'private_database_subnet_ids',
+            'private_route_table_ids', 'ecs_security_group_ids')
+    }
     $version = (Get-Content -LiteralPath "$PSScriptRoot/../../terraform/.terraform-version" -Raw).Trim()
     if ($Plan -isnot [pscustomobject] -or
         $Plan.format_version -isnot [string] -or $Plan.format_version -cne '1.2' -or
@@ -77,6 +112,7 @@ function Confirm-Preservation($Plan) {
     }
 
     $addresses = @()
+    $created = @()
     $imports = @()
     $moves = @()
     foreach ($item in $Plan.resource_changes) {
@@ -96,6 +132,15 @@ function Confirm-Preservation($Plan) {
             if ($moving -or $importing -or $change.actions[0] -cnotin 'read', 'no-op') {
                 throw 'Unexpected data action'
             }
+            continue
+        }
+        if ($change.actions[0] -ceq 'create') {
+            if ($moving -or $importing -or $expectedCreates -cnotcontains $item.address -or
+                $null -ne $change.before -or $change.after -isnot [pscustomobject] -or
+                $item.provider_name -cne 'registry.terraform.io/hashicorp/aws') {
+                throw 'Unapproved creation'
+            }
+            $created += $item.address
             continue
         }
         if ($change.actions[0] -cne 'no-op' -or ($moving -and $importing)) {
@@ -123,6 +168,8 @@ function Confirm-Preservation($Plan) {
             $imports += $item.address
         }
     }
+    $script:reason = 'missing expected creation'
+    if ($created.Count -ne $expectedCreates.Count) { throw 'Incomplete creation set' }
     $script:reason = 'missing expected import or movement'
     if ($imports.Count -ne $ExpectedImports.Count -or $moves.Count -ne $ExpectedMoves.Count) {
         throw 'Incomplete mapping'
@@ -146,11 +193,11 @@ function Confirm-Preservation($Plan) {
         }
     }
     if ($added.Count -ne $ExpectedNewOutputs.Count) { throw 'Missing output' }
-    if (($imports.Count + $moves.Count + $added.Count) -and !$Plan.applyable) {
+    if (($created.Count + $imports.Count + $moves.Count + $added.Count) -and !$Plan.applyable) {
         $script:reason = 'non-applicable plan with expected changes'
         throw 'Invalid plan'
     }
-    "Preservation passed. Resources inspected $($addresses.Count), imports $($imports.Count), moves $($moves.Count), new outputs $($added.Count). Separate approval required."
+    "Preservation passed. Resources inspected $($addresses.Count), creates $($created.Count), imports $($imports.Count), moves $($moves.Count), new outputs $($added.Count). Separate approval required."
 }
 
 try {

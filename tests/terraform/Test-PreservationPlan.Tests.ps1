@@ -109,5 +109,63 @@ Test-Case 'missing resource changes' 1 { $plan.Remove('resource_changes') }
 Test-Case 'malformed action list' 1 { $change.actions = 'no-op' }
 Test-Case 'terraform command failed with valid JSON' 1 -NativeExit 1
 Test-Case 'missing file' 1 -Path "$PSCommandPath.absent"
+
+$foundation = @{ QaEcsFoundation = $true }
+$addFoundation = {
+    $plan.applyable = $true
+    $resources = @(
+        'aws_ecs_cluster.this'
+        'aws_ecs_cluster_capacity_providers.this'
+        foreach ($tier in 'application','database') {
+            'aws_route_table.private["{0}"]' -f $tier
+            foreach ($zone in 'use1-az4','use1-az5') {
+                'aws_subnet.private["{0}-{1}"]' -f $tier,$zone
+                'aws_route_table_association.private["{0}-{1}"]' -f $tier,$zone
+            }
+        }
+        foreach ($group in 'catalog','inventory','catalog-db','inventory-db') {
+            'aws_security_group.this["{0}"]' -f $group
+        }
+        foreach ($direction in 'ingress','egress') {
+            foreach ($pair in 'grpc','inventory-db','catalog-db') {
+                'aws_vpc_security_group_{0}_rule.peer["{1}"]' -f $direction,$pair
+            }
+        }
+    )
+    foreach ($resource in $resources) {
+        $plan.resource_changes += @{
+            mode = 'managed'; address = "module.ecs_foundation.$resource"
+            provider_name = 'registry.terraform.io/hashicorp/aws'
+            change = @{ actions = @('create'); before = $null; after = @{} }
+        }
+    }
+    foreach ($name in 'ecs_cluster_name','ecs_cluster_arn','private_application_subnet_ids',
+            'private_database_subnet_ids','private_route_table_ids','ecs_security_group_ids') {
+        $plan.output_changes[$name] = @{ actions = @('create'); after_sensitive = $false }
+    }
+}
+Test-Case 'QA foundation exact additions' 0 $addFoundation $foundation
+Test-Case 'foundation needs explicit switch' 1 $addFoundation
+Test-Case 'foundation missing creation' 1 {
+    & $addFoundation
+    $plan.resource_changes = $plan.resource_changes[0..21]
+} $foundation
+Test-Case 'foundation rejects unplanned substitution' 1 {
+    & $addFoundation
+    $plan.resource_changes[1].address = 'module.ecs_foundation.aws_nat_gateway.unexpected'
+} $foundation
+Test-Case 'foundation rejects existing resource update' 1 {
+    & $addFoundation
+    $change.actions = @('update')
+} $foundation
+Test-Case 'foundation rejects imports' 1 {
+    & $addFoundation
+    $plan.resource_changes[1].change.importing = @{ id = 'existing' }
+} $foundation
+Test-Case 'foundation rejects drift' 1 {
+    & $addFoundation
+    $plan.resource_drift = @($observed)
+} $foundation
+Test-Case 'foundation rejects drift exceptions' 1 $addFoundation ($foundation + $reviewed)
 "Passed $passed preservation tests."
 exit 0
