@@ -1,5 +1,5 @@
 # StockFlow CI artifact packaging
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:21-jre-jammy AS packaged
 
 ARG JAR_FILE
 
@@ -14,3 +14,32 @@ COPY ${JAR_FILE} /app/application.jar
 USER 10001:10001
 
 ENTRYPOINT ["java", "-jar", "/app/application.jar"]
+
+# Update installed binaries from the seven affected Jammy source packages.
+FROM packaged AS product-catalog
+USER root
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && dpkg-query -W -f='${source:Package} ${binary:Package}\n' > /tmp/installed \
+    && awk '$1 ~ /^(krb5|openssl|sqlite3|perl|expat|glibc|cyrus-sasl2)$/ {print $2}' /tmp/installed > /tmp/patches \
+    && test -s /tmp/patches \
+    && DEBIAN_FRONTEND=noninteractive xargs apt-get install -y --no-install-recommends --only-upgrade < /tmp/patches \
+    && rm -rf /tmp/installed /tmp/patches /var/lib/apt/lists/* \
+    && install -d -m 0700 -o 10001 -g 10001 /app/runtime
+
+COPY --chmod=0555 <<'START' /usr/local/bin/start-catalog
+#!/bin/sh
+set -eu
+if [ "${SPRING_PROFILES_ACTIVE:-}" = qa ]; then
+    umask 077
+    printf '%s\n' "${CATALOG_RDS_CA:?Missing RDS CA}" > /app/runtime/rds.pem
+    printf '%s\n' "${CATALOG_TLS_CA:?Missing catalog CA}" > /app/runtime/catalog.pem
+    exec java -Djava.io.tmpdir=/app/runtime -XX:-UsePerfData -jar /app/application.jar
+fi
+exec java -jar /app/application.jar
+START
+
+USER 10001:10001
+VOLUME ["/app/runtime"]
+ENTRYPOINT ["/usr/local/bin/start-catalog"]
+
+FROM packaged AS inventory-management

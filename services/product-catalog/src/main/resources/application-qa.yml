@@ -1,0 +1,43 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${CATALOG_DB_HOST}:5432/stockflow_catalog?sslmode=verify-full&sslrootcert=/app/runtime/rds.pem
+    username: stockflow_catalog_app
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 4
+  # Use a separate schema owner for V1 and subsequent migrations.
+  flyway:
+    enabled: true
+    user: stockflow_catalog_migrator
+    password: ${CATALOG_MIGRATION_PASSWORD}
+  ssl:
+    bundle:
+      pem:
+        catalog:
+          keystore:
+            certificate: ${CATALOG_TLS_CERTIFICATE}
+            private-key: ${CATALOG_TLS_KEY}
+
+stockflow:
+  grpc:
+    host: 0.0.0.0
+
+server:
+  address: 0.0.0.0
+  ssl:
+    enabled: true
+    bundle: catalog
+    enabled-protocols: TLSv1.2,TLSv1.3
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
