@@ -22,8 +22,8 @@ class IdentityTest {
 
     @Test
     void operationalScopesAreExplicit() {
-        assertThat(Role.OWNER.scope()).isEqualTo("catalog.read catalog.write inventory.read inventory.write");
-        assertThat(Role.MANAGER.scope()).isEqualTo("catalog.read inventory.read inventory.write");
-        assertThat(Role.VIEWER.scope()).isEqualTo("catalog.read inventory.read");
+        assertThat(Role.OWNER.scope()).isEqualTo("catalog.read catalog.write inventory.read inventory.write expiration.read expiration.write");
+        assertThat(Role.MANAGER.scope()).isEqualTo("catalog.read inventory.read inventory.write expiration.read expiration.write");
+        assertThat(Role.VIEWER.scope()).isEqualTo("catalog.read inventory.read expiration.read");
     }
 }
