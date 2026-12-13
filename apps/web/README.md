@@ -43,7 +43,7 @@ Remove the development tunnel after testing with `& $adb reverse --remove tcp:51
 ## Sign in and manage batches
 
 1. Choose **Create an account**. Enter a display name, email and matching passwords of 15–128 characters. Identity creates a new tenant and OWNER. Sign in with the same email and password.
-2. Identity verifies the session via `GET /me`. The access token stays in memory. Sign out, reload, expiry or a protected 401 clears the session. A 403 leaves it active. There is no automatic renewal.
+2. Identity verifies the session via `GET /me`. Web keeps only the access token in the tab’s `sessionStorage` and verifies it with Identity after a reload. If storage is unavailable, the session stays in memory, as it does on Electron and Android. Sign-out, expiry or a protected 401 clears the session. A 403 or temporary failure during restoration offers a retry. There is no automatic renewal.
 3. In **Products**, create an active product. Use **Stock Movements** for entries and withdrawals. In **Expiration**, choose **New batch**, search by product name or SKU, and enter a unique code and expiration date. Manufacturing date is optional and must be on or before expiration.
 4. Use **Details** to inspect, edit or permanently close a batch. Filter by product or status. Closed records stay readable. The summary counts batches. Stock quantities change only through Inventory.
 5. OWNER and MANAGER can update the warning window (1–365 days, initially 7). Save to reload server classifications. VIEWER can read. Only OWNER can write products.

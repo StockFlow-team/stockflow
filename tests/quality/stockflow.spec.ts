@@ -69,7 +69,7 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
 
   // Stock entry
   await page.getByRole('button', {
-    name: 'Movimientos de inventario',
+    name: 'Movimientos',
     exact: true,
   }).click()
 
@@ -109,7 +109,7 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
 
   // Stock withdrawal
   await page.getByRole('button', {
-    name: 'Movimientos de inventario',
+    name: 'Movimientos',
     exact: true,
   }).click()
 
@@ -179,6 +179,23 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
   await expect(batch.getByText('Próximo a caducar')).toBeVisible()
   await expect(page.getByText(/Aviso con 8 días de anticipación/)).toBeVisible()
 
+  // Restore the session and tenant data through Identity after a real page reload.
+  await button('Panel principal').click()
+  const profile = page.waitForResponse(response => response.url().endsWith('/api/identity/me'))
+  await page.reload()
+  expect((await profile).status()).toBe(200)
+  await expect(page.getByRole('heading', { name: 'Panel principal' })).toBeVisible()
+  await expect(row.getByRole('cell', { name: '5', exact: true })).toBeVisible()
+
+  // A failed validation must neither expose cached data nor force a new login.
+  await page.route('**/api/identity/me', route => route.fulfill({ status: 503 }), { times: 1 })
+  await page.reload()
+  await expect(button('Reintentar')).toBeVisible()
+  await expect(page.getByLabel(/^Correo electrónico/)).toHaveCount(0)
+  await expect(row).toHaveCount(0)
+  await button('Reintentar').click()
+  await expect(row.getByRole('cell', { name: '5', exact: true })).toBeVisible()
+
   // Session termination
   await page.getByRole('button', {
     name: 'Cerrar sesión',
@@ -187,6 +204,9 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
 
   await expect(page.getByLabel(/^Correo electrónico/)).toBeVisible()
   await expect(batch).toHaveCount(0)
+  await page.reload()
+  await expect(button('Iniciar sesión')).toBeVisible()
+  await expect(row).toHaveCount(0)
   await signIn()
   await button('Inventario').click()
   await expect(row.getByRole('cell', { name: '5', exact: true })).toBeVisible()
@@ -195,5 +215,16 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
   await batch.getByText('Detalles').click()
   await expect(dialog.getByText(code)).toBeVisible()
   await button('Listo').click()
-  await button('Cerrar sesión').click()
+
+  // Advance time only in the next document, after the current page's visibility check.
+  await page.addInitScript(() => {
+    const now = Date.now
+    Date.now = () => now() + 2 * 60 * 60 * 1000
+  })
+  await page.reload()
+  await expect(page.getByText('Tu sesión ha caducado. Inicia sesión nuevamente.')).toBeVisible()
+  await expect(button('Iniciar sesión')).toBeVisible()
+  await page.reload()
+  await expect(button('Iniciar sesión')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })

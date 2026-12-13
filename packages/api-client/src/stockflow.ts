@@ -92,8 +92,8 @@ export function createStockFlowClient(baseUrl = '', fetcher?: typeof fetch) {
     })
   }
 
-  function getProfile(token: string) {
-    return apiRequest<UserProfile>('identity', '/me', { token })
+  function getProfile(token: string, signal?: AbortSignal) {
+    return apiRequest<UserProfile>('identity', '/me', { token, signal })
   }
 
   function listBatches(token: string, filters: BatchFilters = {}) {

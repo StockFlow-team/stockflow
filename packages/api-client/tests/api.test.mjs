@@ -7,7 +7,7 @@ import {
 } from '../src/api.ts'
 
 import { createStockFlowClient } from '../src/stockflow.ts'
-import { createSession } from '../src/session.ts'
+import { createSession, tokenExpiresAt } from '../src/session.ts'
 
 const TEST_TOKEN = 'test-token'
 
@@ -299,4 +299,21 @@ test('logout discards late native responses without ending a subsequent session'
   session.dispose()
   deferred.resolve(new Response(null, { status: 401 }))
   await assert.rejects(pending, { name: 'AbortError' })
+})
+
+test('restoration retains the original expiration and requires a matching profile', () => {
+  const exp = Math.floor(Date.now() / 1000) + 30
+  const { accessToken } = login({ exp, scope: 'catalog.read' })
+  assert.equal(tokenExpiresAt(accessToken), exp * 1000)
+  const session = createSession(accessToken, profile, assert.fail)
+  try {
+    assert.equal(session.can('catalog.read'), true)
+    assert.equal(session.can('catalog.write'), false)
+  } finally { session.dispose() }
+
+  for (const token of ['', 'malformed', login({ exp: 0 }).accessToken]) {
+    assert.throws(() => tokenExpiresAt(token), { status: 401 })
+  }
+  assert.throws(() => createSession(accessToken, { ...profile, tenantId: 'other' }, assert.fail),
+    { status: 401 })
 })

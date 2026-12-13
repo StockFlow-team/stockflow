@@ -9,32 +9,48 @@ const permissions: Record<Role, Permission[]> = {
 }
 
 // /me authenticates the token. Claims only narrow UI permissions and session lifetime.
-function sessionInfo(login: LoginResponse, profile: UserProfile) {
+function sessionInfo(login: LoginResponse | string) {
   try {
-    const payload = login.accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
-    const claims = JSON.parse(atob(payload))
-    const expiresAt = Math.min(claims.exp * 1000, Date.now() + login.expiresIn * 1000)
-    if (login.tokenType !== 'Bearer' || !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
-        claims.tenant_id !== profile.tenantId || claims.sub !== profile.userId ||
-        typeof claims.scope !== 'string' || !Object.hasOwn(permissions, profile.role)) {
+    const token = typeof login === 'string' ? login : login.accessToken
+    const parts = token.split('.')
+    if (parts.length !== 3 || !parts.every(part => /^[A-Za-z0-9_-]+$/.test(part))) throw new Error()
+    const claims = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')))
+    if (!Number.isSafeInteger(claims.exp) || typeof claims.sub !== 'string' || !claims.sub ||
+        typeof claims.tenant_id !== 'string' || !claims.tenant_id || typeof claims.scope !== 'string') {
       throw new Error()
     }
-    const scopes = new Set(claims.scope.split(' '))
-    const can = (permission: Permission) =>
-      permissions[profile.role].includes(permission) && scopes.has(permission)
-    return { expiresAt, can }
+    // Restoring a stored token must never start a new lifetime.
+    let expiresAt = claims.exp * 1000
+    if (typeof login !== 'string') {
+      if (login.tokenType !== 'Bearer') throw new Error()
+      expiresAt = Math.min(expiresAt, Date.now() + login.expiresIn * 1000)
+    }
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error()
+    return { claims, expiresAt, token }
   } catch {
     throw new ApiError('Invalid or expired session. Sign in again.', 401)
   }
 }
 
+export function tokenExpiresAt(token: string) {
+  return sessionInfo(token).expiresAt
+}
+
 export function createSession(
-  login: LoginResponse,
+  login: LoginResponse | string,
   profile: UserProfile,
   onExpired: () => void,
   fetcher: typeof fetch = fetch,
 ) {
-  const { expiresAt, can } = sessionInfo(login, profile)
+  const { claims, expiresAt, token } = sessionInfo(login)
+  if (claims.tenant_id !== profile?.tenantId || claims.sub !== profile.userId ||
+      !Object.hasOwn(permissions, profile.role)) {
+    throw new ApiError('Invalid session profile.', 401)
+  }
+  const scopes = new Set(claims.scope.split(' '))
+  const can = (permission: Permission) =>
+    permissions[profile.role].includes(permission) && scopes.has(permission)
+
   const controller = new AbortController()
   const { signal } = controller
 
@@ -64,7 +80,7 @@ export function createSession(
     return response
   })
 
-  return { token: login.accessToken, profile, can, api, dispose, checkExpiry }
+  return { token, profile, can, api, dispose, checkExpiry }
 }
 
 export type Session = ReturnType<typeof createSession>
