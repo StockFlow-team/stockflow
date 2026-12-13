@@ -63,6 +63,10 @@ resource "aws_ecs_task_definition" "this" {
   }
 }
 
+locals {
+  load_balancers = concat(var.load_balancer[*], var.additional_load_balancers)
+}
+
 resource "aws_ecs_service" "this" {
   name                   = var.name
   cluster                = var.cluster_arn
@@ -78,10 +82,10 @@ resource "aws_ecs_service" "this" {
   deployment_minimum_healthy_percent = 0
   deployment_maximum_percent         = 100
 
-  health_check_grace_period_seconds = var.load_balancer == null ? null : 90
+  health_check_grace_period_seconds = length(local.load_balancers) == 0 ? null : 90
 
   dynamic "load_balancer" {
-    for_each = var.load_balancer == null ? [] : [var.load_balancer]
+    for_each = local.load_balancers
     content {
       target_group_arn = load_balancer.value.target_group_arn
       container_name   = var.name
