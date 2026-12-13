@@ -16,7 +16,7 @@ USER 10001:10001
 ENTRYPOINT ["java", "-jar", "/app/application.jar"]
 
 # Update only installed binaries, including the Jammy GCC runtime (USN-9787-1).
-FROM packaged AS product-catalog
+FROM packaged AS patched-runtime
 USER root
 RUN apt-get -o APT::Update::Error-Mode=any update \
     && dpkg-query -W -f='${source:Package} ${binary:Package}\n' > /tmp/installed \
@@ -28,6 +28,8 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
     done \
     && rm -rf /tmp/installed /tmp/patches /var/lib/apt/lists/* \
     && install -d -m 0700 -o 10001 -g 10001 /app/runtime
+
+FROM patched-runtime AS product-catalog
 
 COPY --chmod=0555 <<'START' /usr/local/bin/start-catalog
 #!/bin/sh
@@ -45,4 +47,21 @@ USER 10001:10001
 VOLUME ["/app/runtime"]
 ENTRYPOINT ["/usr/local/bin/start-catalog"]
 
-FROM packaged AS inventory-management
+FROM patched-runtime AS inventory-management
+
+COPY --chmod=0555 <<'START' /usr/local/bin/start-inventory
+#!/bin/sh
+set -eu
+if [ "${SPRING_PROFILES_ACTIVE:-}" = qa ]; then
+    umask 077
+    printf '%s\n' "${INVENTORY_RDS_CA:?Missing RDS CA}" > /app/runtime/rds.pem
+    printf '%s\n' "${INVENTORY_TLS_CA:?Missing inventory CA}" > /app/runtime/inventory.pem
+    printf '%s\n' "${CATALOG_TLS_CA:?Missing catalog CA}" > /app/runtime/catalog.pem
+    exec java -Djava.io.tmpdir=/app/runtime -XX:-UsePerfData -jar /app/application.jar
+fi
+exec java -jar /app/application.jar
+START
+
+USER 10001:10001
+VOLUME ["/app/runtime"]
+ENTRYPOINT ["/usr/local/bin/start-inventory"]
