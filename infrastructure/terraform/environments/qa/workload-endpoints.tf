@@ -18,7 +18,8 @@ resource "aws_vpc_security_group_ingress_rule" "workload_https" {
   for_each = merge(
     local.workloads_enabled ? { web = module.security.security_group_id } : {},
     local.catalog_enabled ? { catalog = local.catalog_sgs.catalog } : {},
-    local.inventory_enabled ? { inventory = local.inventory_sgs.inventory } : {}
+    local.inventory_enabled ? { inventory = local.inventory_sgs.inventory } : {},
+    { for name, group in aws_security_group.extended_task : name => group.id }
   )
 
   security_group_id            = aws_security_group.workload_endpoints[0].id
@@ -87,7 +88,8 @@ locals {
       Action = ["ecr:BatchCheckLayerAvailability", "ecr:GetDownloadUrlForLayer", "ecr:BatchGetImage"]
       Resource = concat(
         [module.container_registry.repository_arns[local.catalog_repo]],
-        local.inventory_enabled ? [module.container_registry.repository_arns[local.inventory_repo]] : []
+        local.inventory_enabled ? [module.container_registry.repository_arns[local.inventory_repo]] : [],
+        [for service in local.extended_services : module.container_registry.repository_arns[service.repository]]
       )
     }
   ]
@@ -98,7 +100,8 @@ locals {
       Action = ["logs:CreateLogStream", "logs:PutLogEvents"]
       Resource = concat(
         [for group in aws_cloudwatch_log_group.catalog : "${group.arn}:log-stream:ecs/product-catalog/*"],
-        [for group in aws_cloudwatch_log_group.inventory : "${group.arn}:log-stream:ecs/inventory-management/*"]
+        [for group in aws_cloudwatch_log_group.inventory : "${group.arn}:log-stream:ecs/inventory-management/*"],
+        [for name, group in aws_cloudwatch_log_group.extended : "${group.arn}:log-stream:ecs/${local.extended_services[name].service}/*"]
       )
     }]
     secretsmanager = [{
@@ -108,7 +111,9 @@ locals {
         [for s in aws_secretsmanager_secret.catalog : s.arn],
         [for db in aws_db_instance.catalog : db.master_user_secret[0].secret_arn],
         [for s in aws_secretsmanager_secret.inventory : s.arn],
-        [for db in aws_db_instance.inventory : db.master_user_secret[0].secret_arn]
+        [for db in aws_db_instance.inventory : db.master_user_secret[0].secret_arn],
+        [for s in aws_secretsmanager_secret.extended : s.arn],
+        [for db in aws_db_instance.extended : db.master_user_secret[0].secret_arn]
       )
     }]
   }
@@ -143,7 +148,7 @@ resource "aws_vpc_security_group_egress_rule" "catalog_layers" {
   tags              = local.catalog_tags
 }
 
-# Both repositories use the same regional ECR layer bucket and gateway.
+# All repositories use the same regional ECR layer bucket and gateway.
 resource "aws_vpc_security_group_egress_rule" "inventory_layers" {
   count             = local.inventory_enabled ? 1 : 0
   security_group_id = local.inventory_sgs.inventory
