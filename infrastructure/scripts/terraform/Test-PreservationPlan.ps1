@@ -24,6 +24,12 @@ param(
     [int]$InventoryBaselineCount,
     [string]$ReviewedInventoryPlanSha256,
 
+    # Public web access on the recovered, 79-resource QA baseline.
+    [switch]$QaWeb,
+    # Only the partial web deployment with the existing, externally owned bucket.
+    [switch]$WebRecovery,
+    [string]$ReviewedWebPlanSha256,
+
     # Digest of a previously reviewed, complete drift array, including all values.
     # Omit for normal operation. Any addition, omission or difference rejects the plan.
     [string]$ReviewedDriftSha256
@@ -202,11 +208,181 @@ function Confirm-InventoryCreation($Item) {
     }
 }
 
+function Get-QaWebAdditions {
+    foreach ($type in 'apigatewayv2_api','apigatewayv2_vpc_link','apigatewayv2_stage',
+        'lb','lb_listener','s3_bucket','s3_bucket_policy','s3_bucket_public_access_block','vpc_endpoint') {
+        "aws_$type.web[0]"
+    }
+    foreach ($key in 'api','index','static') { 'aws_apigatewayv2_integration.web["{0}"]' -f $key }
+    foreach ($route in 'GET /','GET /index.html','GET /assets/{file+}','GET /favicon.svg','GET /icons.svg',
+        'ANY /api/catalog/{proxy+}','ANY /api/inventory/{proxy+}') {
+        'aws_apigatewayv2_route.web["{0}"]' -f $route
+    }
+    foreach ($key in 'link','alb','s3') { 'aws_security_group.web["{0}"]' -f $key }
+    foreach ($key in 'link','catalog','inventory','static') {
+        'aws_vpc_security_group_egress_rule.web["{0}"]' -f $key
+        'aws_vpc_security_group_ingress_rule.web["{0}"]' -f $key
+    }
+    foreach ($type in 'lb_target_group','lb_listener_rule') {
+        "aws_$type.web_static[0]"
+        foreach ($key in 'catalog','inventory') { 'aws_{0}.web_api["{1}"]' -f $type,$key }
+    }
+    'aws_lb_target_group_attachment.web_static[0]'
+    'aws_lb_target_group_attachment.web_static[1]'
+}
+
+function Get-WebChangedFields($Change) {
+    $fields = @($Change.before.PSObject.Properties.Name) + @($Change.after.PSObject.Properties.Name) +
+        @($Change.after_unknown.PSObject.Properties.Name)
+    foreach ($key in ($fields | Sort-Object -Unique)) {
+        if (!$key) { continue }
+        $old = ConvertTo-Json -InputObject $Change.before.$key -Compress -Depth 100
+        $new = ConvertTo-Json -InputObject $Change.after.$key -Compress -Depth 100
+        $pending = ConvertTo-Json -InputObject $Change.after_unknown.$key -Compress -Depth 100
+        if ($old -cne $new -or $pending -cmatch 'true') { $key }
+    }
+}
+
+function Confirm-WebServiceUpdate($Item, $GrpcArn) {
+    $change = $Item.change
+    $old = $change.before
+    $new = $change.after
+    $catalog = $Item.address -ceq 'module.catalog[0].aws_ecs_service.this'
+    $name = if ($catalog) { 'product-catalog' } else { 'inventory-management' }
+    $port = if ($catalog) { 8081 } else { 8082 }
+    $fields = if ($catalog) { 'load_balancer' } else { 'health_check_grace_period_seconds,load_balancer' }
+    if ($Item.provider_name -cne 'registry.terraform.io/hashicorp/aws' -or
+        $old.id -cne "arn:aws:ecs:us-east-1:020096734544:service/stockflow-qa-cluster/$name" -or
+        ((Get-WebChangedFields $change) -join ',') -cne $fields -or
+        $new.name -cne $name -or $new.desired_count -ne 1 -or $new.launch_type -cne 'FARGATE' -or
+        !$new.task_definition -or $new.network_configuration[0].assign_public_ip -ne $false -or
+        $new.health_check_grace_period_seconds -ne 90 -or $old.load_balancer.Count -ne [int]$catalog -or
+        $new.load_balancer.Count -ne ($old.load_balancer.Count + 1)) { throw 'Unexpected service change' }
+
+    # Terraform models registrations as an unordered set. Only the new ARN is unknown.
+    $ports = @()
+    for ($n = 0; $n -lt $new.load_balancer.Count; $n++) {
+        $binding = $new.load_balancer[$n]
+        $unknown = $change.after_unknown.load_balancer[$n]
+        if ($binding.container_name -cne $name -or $binding.elb_name -or $binding.advanced_configuration.Count -or
+            $ports -contains $binding.container_port) { throw 'Unexpected binding' }
+        $ports += $binding.container_port
+        if ($binding.container_port -eq $port) {
+            if ($binding.target_group_arn -or $unknown.target_group_arn -ne $true) { throw 'Expected new target' }
+        }
+        elseif (!$catalog -or $binding.container_port -ne 9091 -or !$GrpcArn -or
+            $old.load_balancer[0].container_port -ne 9091 -or $old.load_balancer[0].container_name -cne $name -or
+            $old.load_balancer[0].target_group_arn -cne $GrpcArn -or $binding.target_group_arn -cne $GrpcArn -or
+            $unknown.target_group_arn) { throw 'Missing original private target' }
+    }
+}
+
+function Confirm-WebCreation($Item) {
+    $a = $Item.change.after
+    if ($a.region -cne 'us-east-1' -or ($a.vpc_id -and $a.vpc_id -cne 'vpc-0a41356475cb51d62')) {
+        throw 'Unexpected QA network or region'
+    }
+    if ($WebRecovery) {
+        if (($Item.type -cin 'aws_s3_bucket_policy','aws_s3_bucket_public_access_block' -and $a.bucket -cne $webBucket) -or
+            ($Item.type -ceq 'aws_apigatewayv2_stage' -and $a.api_id -cne 'dr9gmbwtal') -or
+            ($Item.type -ceq 'aws_lb_target_group' -and $a.health_check[0].path -cne "/$webBucket/index.html") -or
+            ($Item.type -ceq 'aws_lb_listener_rule' -and
+                $a.transform[0].host_header_rewrite_config[0].rewrite[0].replace -cne "$webBucket.s3.us-east-1.amazonaws.com")) {
+            throw 'Unexpected recovery destination'
+        }
+    }
+    switch -CaseSensitive ($Item.type) {
+        'aws_lb' {
+            if ($a.internal -ne $true -or $a.load_balancer_type -cne 'application' -or $a.subnets.Count -ne 2) {
+                throw 'Expected internal ALB'
+            }
+        }
+        'aws_lb_listener' {
+            if ($a.protocol -cne 'HTTP' -or $a.port -ne 80 -or $a.default_action[0].fixed_response[0].status_code -cne '404') {
+                throw 'Unexpected private listener'
+            }
+        }
+        'aws_lb_target_group' {
+            $port = if ($Item.name -ceq 'web_static') { 443 } elseif ($Item.index -ceq 'catalog') { 8081 } else { 8082 }
+            $health = $a.health_check[0]
+            if ($a.target_type -cne 'ip' -or $a.protocol -cne 'HTTPS' -or $a.port -ne $port -or
+                !$health.enabled -or $health.protocol -cne 'HTTPS' -or $health.matcher -cne '200' -or
+                ($port -ne 443 -and $health.path -cne '/actuator/health/readiness')) { throw 'Unexpected target' }
+        }
+        'aws_s3_bucket_public_access_block' {
+            if (!$a.block_public_acls -or !$a.block_public_policy -or !$a.ignore_public_acls -or
+                !$a.restrict_public_buckets) { throw 'Public S3 access' }
+        }
+        'aws_vpc_endpoint' {
+            if ($a.service_name -cne 'com.amazonaws.us-east-1.s3' -or $a.vpc_endpoint_type -cne 'Interface' -or
+                $a.private_dns_enabled -ne $false -or $a.subnet_ids.Count -ne 2) { throw 'Unexpected endpoint' }
+        }
+        'aws_apigatewayv2_stage' {
+            if ($a.name -cne '$default') { throw 'Unexpected URL prefix' }
+        }
+        'aws_apigatewayv2_integration' {
+            $path = if ($Item.index -ceq 'index') { '/index.html' } else { '$request.path' }
+            if ($a.connection_type -cne 'VPC_LINK' -or $a.integration_type -cne 'HTTP_PROXY' -or
+                $a.integration_method -cne 'ANY' -or $a.request_parameters.'overwrite:path' -cne $path -or
+                @($a.request_parameters.PSObject.Properties).Count -ne 1) { throw 'Unexpected proxy' }
+        }
+    }
+    if ($Item.type -clike 'aws_vpc_security_group_*_rule') {
+        $port = @{ link = 80; static = 443; catalog = 8081; inventory = 8082 }[$Item.index]
+        if ($a.ip_protocol -cne 'tcp' -or $a.from_port -ne $port -or $a.to_port -ne $port -or
+            $a.cidr_ipv4 -or $a.cidr_ipv6 -or $a.prefix_list_id -or
+            (!$a.referenced_security_group_id -and !$Item.change.after_unknown.referenced_security_group_id)) {
+            throw 'Unexpected web access'
+        }
+    }
+}
+
 function Confirm-Preservation($Plan) {
     $expectedCreates = @()
     $expectedUpdates = @()
     $updated = @()
     $initializerReplacements = 0
+    if ($WebRecovery -and !$QaWeb) { throw 'Web mode required for recovery' }
+    if ($QaWeb) {
+        $script:reason = 'conflicting web scope or incorrect QA inputs'
+        if ($QaInventory -or $InventoryRecovery -or $QaCatalog -or $QaEcsFoundation -or $ApprovedCatalogDigest -or
+            $ExpectedImports.Count -or $ExpectedMoves.Count -or $ExpectedNewOutputs.Count -or
+            $Plan.variables.web_enabled.value -ne $true -or $Plan.variables.inventory.value.online -ne $true -or
+            $Plan.variables.catalog.value.online -ne $true -or !$Plan.variables.catalog.value.academy_allows_labrole -or
+            $Plan.variables.catalog.value.approved_image_digest -cne 'sha256:69e5b318d167256d728d9bc4abbad38f09c78665e6cc8fc32f0197faabf1042a') {
+            throw 'Unexpected web baseline'
+        }
+        if ($WebRecovery) {
+            $webBucket = 'stockflow-qa-web-b28d3122d5824b5837f3c1b043'
+            $forgotBucket = $false
+            if ($Plan.variables.web_bucket_name.value -cne $webBucket -or
+                $Plan.output_changes.web_bucket.after -cne $webBucket -or
+                $Plan.output_changes.web_url.after -cne 'https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com') {
+                throw 'Wrong external bucket or API'
+            }
+            $expectedCreates = @(
+                'aws_apigatewayv2_stage.web[0]', 'aws_lb_listener_rule.web_static[0]',
+                'aws_lb_target_group.web_static[0]', 'aws_lb_target_group_attachment.web_static[0]',
+                'aws_lb_target_group_attachment.web_static[1]', 'aws_vpc_endpoint.web[0]',
+                'aws_s3_bucket_policy.web[0]', 'aws_s3_bucket_public_access_block.web[0]'
+            )
+            $ExpectedNewOutputs = @('web_bucket')
+            $expectedUnchanged = 108
+        }
+        else {
+            $expectedCreates = @(Get-QaWebAdditions)
+            $expectedUpdates = @('module.catalog[0].aws_ecs_service.this', 'module.inventory[0].aws_ecs_service.this')
+            $ExpectedNewOutputs = @('web_bucket','web_url')
+            $expectedUnchanged = 77
+        }
+        $grpc = $Plan.resource_changes | Where-Object address -CEQ 'aws_lb_target_group.catalog_grpc[0]'
+        $grpcArn = $grpc.change.before.arn
+        if (!$grpcArn -or $grpc.change.after.port -ne 9091 -or $grpc.change.after.protocol -cne 'TCP') {
+            throw 'Unexpected gRPC target'
+        }
+        $webReads = @()
+    }
+    elseif ($ReviewedWebPlanSha256) { throw 'Web mode required' }
     if ($InventoryRecovery -and !$QaInventory) { throw 'Inventory mode required for recovery' }
     if ($QaInventory) {
         $script:reason = 'unexpected Inventory release or baseline'
@@ -288,6 +464,28 @@ function Confirm-Preservation($Plan) {
                 $entry.change.before -isnot [pscustomobject] -or $entry.change.after -isnot [pscustomobject]) {
                 throw 'Unreviewable drift'
             }
+            # Never relax the complete drift fingerprint check below.
+            if ($WebRecovery -and $entry.type -cne 'aws_db_instance') {
+                # Post-apply fields on the existing routes, targets and SGs. The
+                # reviewed digest below also binds the exact before/after values.
+                $fields = switch -CaseSensitive -Regex ($entry.address) {
+                    '^aws_apigatewayv2_integration\.web\[' { 'request_templates' }
+                    '^aws_apigatewayv2_route\.web\['       { 'authorization_scopes,request_models' }
+                    '^aws_lb_target_group\.web_api\["(catalog|inventory)"\]$' { 'load_balancer_arns' }
+                    '^aws_security_group\.web\["alb"\]$'  { 'egress,ingress' }
+                    '^aws_security_group\.web\["link"\]$' { 'egress' }
+                    '^aws_security_group\.web\["s3"\]$'   { 'ingress' }
+                    '^module\.ecs_foundation\.aws_security_group\.this\["(catalog|inventory)"\]$' { 'ingress' }
+                    '^module\.catalog\[0\]\.aws_ecs_service\.this$' { 'load_balancer' }
+                    default { throw 'Unexpected recovery drift address' }
+                }
+                if (((Get-WebChangedFields $entry.change) -join ',') -cne $fields) { throw 'Unexpected recovery drift' }
+                continue
+            }
+            if ($QaWeb -and ($entry.address -cnotin 'aws_db_instance.catalog[0]','aws_db_instance.inventory[0]' -or
+                ((Get-WebChangedFields $entry.change) -join ',') -cne 'latest_restorable_time' -or
+                [DateTimeOffset]$entry.change.after.latest_restorable_time -le
+                [DateTimeOffset]$entry.change.before.latest_restorable_time)) { throw 'Unexpected web drift' }
         }
         $canonical = ConvertTo-Json -InputObject $drift -Depth 100 -Compress
         $hasher = [Security.Cryptography.SHA256]::Create()
@@ -357,10 +555,35 @@ function Confirm-Preservation($Plan) {
             continue
         }
         if ($change.actions.Count -ne 1) { throw 'Replacement rejected' }
+        if ($WebRecovery -and $change.actions[0] -ceq 'forget') {
+            $script:reason = 'unexpected removal from state'
+            if ($moving -or $importing -or $forgotBucket -or $item.mode -cne 'managed' -or
+                $item.address -cne 'aws_s3_bucket.web[0]' -or $item.type -cne 'aws_s3_bucket' -or
+                $item.provider_name -cne 'registry.terraform.io/hashicorp/aws' -or
+                $change.before.id -cne $webBucket -or $change.before.bucket -cne $webBucket -or
+                $change.before.region -cne 'us-east-1' -or $null -ne $change.after) {
+                throw 'Only the existing QA web bucket may leave management'
+            }
+            $forgotBucket = $true
+            continue
+        }
         if ($item.mode -ceq 'data') {
             if ($moving -or $importing -or $change.actions[0] -cnotin 'read', 'no-op') {
                 throw 'Unexpected data action'
             }
+            if ($QaWeb -and $change.actions[0] -ceq 'read') {
+                if ($item.address -cnotin 'data.aws_network_interface.web_static[0]','data.aws_network_interface.web_static[1]') {
+                    throw 'Unexpected data read'
+                }
+                $webReads += $item.address
+            }
+            continue
+        }
+        if ($QaWeb -and $change.actions[0] -ceq 'update') {
+            $script:reason = 'unexpected web service update'
+            if ($moving -or $importing -or $expectedUpdates -cnotcontains $item.address) { throw 'Unexpected update' }
+            Confirm-WebServiceUpdate $item $grpcArn
+            $updated += $item.address
             continue
         }
         if ($QaInventory -and $change.actions[0] -ceq 'update') {
@@ -384,6 +607,10 @@ function Confirm-Preservation($Plan) {
                 throw 'Unapproved creation'
             }
             if ($QaInventory) { Confirm-InventoryCreation $item }
+            if ($QaWeb) {
+                $script:reason = 'unexpected web creation settings'
+                Confirm-WebCreation $item
+            }
             $globalDns = $QaInventory -and $item.address -cin 'aws_route53_zone.catalog_grpc[0]','aws_route53_record.catalog_grpc[0]'
             if (($QaCatalog -or $QaInventory) -and !$globalDns -and $provider -eq 'registry.terraform.io/hashicorp/aws' -and
                 $change.after.region -cne 'us-east-1') { throw 'Unexpected region' }
@@ -451,6 +678,11 @@ function Confirm-Preservation($Plan) {
     }
     $script:reason = 'missing expected creation'
     if ($created.Count -ne $expectedCreates.Count) { throw 'Incomplete creation set' }
+    if ($QaWeb -and ($unchanged -ne $expectedUnchanged -or $updated.Count -ne $expectedUpdates.Count -or
+        $webReads.Count -ne 2 -or ($WebRecovery -and !$forgotBucket))) {
+        $script:reason = 'incomplete QA web baseline'
+        throw 'Unexpected web plan'
+    }
     if ($InventoryRecovery -and $initializerReplacements -ne 1) { throw 'Missing initializer recovery' }
     if ($QaInventory -and ($updated.Count -ne $expectedUpdates.Count -or
         ($unchanged + $updated.Count + $initializerReplacements) -ne $InventoryBaselineCount)) { throw 'Incomplete Inventory baseline' }
@@ -483,12 +715,20 @@ function Confirm-Preservation($Plan) {
         throw 'Invalid plan'
     }
     if ($InventoryRecovery) { 'Only the tainted terraform_data.inventory_init[0] local marker is replaced.' }
+    if ($WebRecovery) { 'Only aws_s3_bucket.web[0] will leave state. The existing QA bucket is retained.' }
     "Preservation passed. Resources inspected $($addresses.Count), creates $($created.Count), updates $($updated.Count), imports $($imports.Count), moves $($moves.Count), new outputs $($added.Count). Separate approval required."
 }
 
 try {
     if (!(Test-Path -LiteralPath $PlanPath -PathType Leaf)) { throw 'Missing file' }
     $path = (Get-Item -LiteralPath $PlanPath).FullName
+    if ($QaWeb) {
+        $reason = 'missing or different reviewed web plan'
+        if ($ReviewedWebPlanSha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
+            (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $ReviewedWebPlanSha256) {
+            throw 'Web plan mismatch'
+        }
+    }
     if ($QaInventory) {
         $reason = 'missing or different reviewed Inventory plan'
         if ($ReviewedInventoryPlanSha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
