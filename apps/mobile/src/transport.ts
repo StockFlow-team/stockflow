@@ -2,7 +2,7 @@ interface StockFlowApi {
   request(options: {
     method: string
     path: string
-    authorization: string
+    authorization?: string
     body?: string
   }): Promise<{ status: number; contentType: string; body: string }>
 }
@@ -14,7 +14,7 @@ declare global {
   }
 }
 
-// The shared client sends relative paths. Only Android knows the HTTPS origin.
+// The shared client sends relative paths. Android selects the approved build origin.
 export function createNativeFetch(api?: StockFlowApi): typeof fetch {
   return async (path, options = {}) => {
     if (typeof path !== 'string' || !path.startsWith('/api/')) {
@@ -22,8 +22,10 @@ export function createNativeFetch(api?: StockFlowApi): typeof fetch {
     }
 
     const headers = new Headers(options.headers)
-    const authorization = headers.get('Authorization')
-    if (!authorization) return new Response(null, { status: 401 })
+    const anonymous = options.method === 'POST' &&
+      (path === '/api/identity/register' || path === '/api/identity/login')
+    const authorization = anonymous ? undefined : headers.get('Authorization') ?? undefined
+    if (!anonymous && !authorization) return new Response(null, { status: 401 })
     if (!api) throw new Error('The StockFlow Android connection is unavailable.')
 
     const { body, method = 'GET' } = options

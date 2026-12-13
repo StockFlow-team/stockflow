@@ -9,23 +9,37 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import javax.net.ssl.HttpsURLConnection;
 
 @CapacitorPlugin(name = "StockFlowApi")
 public class StockFlowApi extends Plugin {
     private final ExecutorService requests = Executors.newFixedThreadPool(3);
 
+    private static final String UUID = "[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}";
+    private static final String BATCH = "/api/expiration/batches/" + UUID;
+    private static final String FILTERS = "/api/expiration/batches\\?limit=(?:[1-9]\\d?|100)"
+        + "&offset=(?:0|[1-9]\\d{0,3}|10000)(?:&productId=" + UUID + ")?"
+        + "(?:&status=(?:VALID|EXPIRING_SOON|EXPIRES_TODAY|EXPIRED|CLOSED))?";
+
+    private static boolean anonymous(String method, String path) {
+        return method.equals("POST") && (path.equals("/api/identity/login") || path.equals("/api/identity/register"));
+    }
+
     private static boolean supports(String method, String path) {
         return switch (method) {
             case "GET" -> path.matches("/api/catalog/products\\?limit=[1-9][0-9]*&offset=[0-9]+")
+                || path.equals("/api/identity/me") || path.equals("/api/expiration/summary")
+                || path.equals("/api/expiration/settings") || path.matches(FILTERS) || path.matches(BATCH)
                 || path.equals("/api/inventory/items") || path.equals("/api/inventory/movements");
-            case "POST" -> path.equals("/api/catalog/products") || path.equals("/api/inventory/movements");
-            case "PUT" -> path.matches("/api/catalog/products/[a-zA-Z0-9_-]+");
+            case "POST" -> anonymous(method, path) || path.equals("/api/expiration/batches")
+                || path.matches(BATCH + "/close") || path.equals("/api/catalog/products") || path.equals("/api/inventory/movements");
+            case "PUT" -> path.equals("/api/expiration/settings") || path.matches(BATCH)
+                || path.matches("/api/catalog/products/[a-zA-Z0-9_-]+");
             default -> false;
         };
     }
@@ -40,7 +54,8 @@ public class StockFlowApi extends Plugin {
             respond(call, 403, "", "");
             return;
         }
-        if (!authorization.matches("Bearer [a-zA-Z0-9._~-]+")) {
+        boolean publicRequest = anonymous(method, path);
+        if (!publicRequest && !authorization.matches("Bearer [a-zA-Z0-9._~-]+")) {
             respond(call, 401, "", "");
             return;
         }
@@ -50,17 +65,21 @@ public class StockFlowApi extends Plugin {
         }
 
         requests.execute(() -> {
-            HttpsURLConnection connection = null;
+            HttpURLConnection connection = null;
             try {
                 URL url = new URL(BuildConfig.API_ORIGIN + path);
-                connection = (HttpsURLConnection) url.openConnection();
+                if (!url.getProtocol().equals("https") && !(BuildConfig.DEBUG && BuildConfig.BUILD_TYPE.equals("local"))) {
+                    respond(call, 403, "", "");
+                    return;
+                }
+                connection = (HttpURLConnection) url.openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false);
                 connection.setConnectTimeout(10000);
                 connection.setReadTimeout(30000);
                 connection.setRequestMethod(method);
                 connection.setRequestProperty("Accept", "application/json");
-                connection.setRequestProperty("Authorization", authorization);
+                if (!publicRequest) connection.setRequestProperty("Authorization", authorization);
                 if (body != null) {
                     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                     connection.setDoOutput(true);

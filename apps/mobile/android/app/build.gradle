@@ -26,6 +26,13 @@ android {
         buildConfig true
     }
     buildTypes {
+        // Separate development variant. The distributed QA debug build stays HTTPS-only.
+        local {
+            initWith debug
+            applicationIdSuffix ".local"
+            matchingFallbacks = ['debug']
+            buildConfigField "String", "API_ORIGIN", '"http://127.0.0.1:5173"'
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
