@@ -1,0 +1,44 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${EXPIRATION_DB_HOST}:5432/stockflow_expiration?sslmode=verify-full&sslrootcert=/app/runtime/rds.pem
+    username: stockflow_expiration_app
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 4
+  flyway:
+    enabled: true
+    user: stockflow_expiration_migrator
+    password: ${EXPIRATION_MIGRATION_PASSWORD}
+  ssl:
+    bundle:
+      pem:
+        expiration:
+          keystore:
+            certificate: ${EXPIRATION_TLS_CERTIFICATE}
+            private-key: ${EXPIRATION_TLS_KEY}
+
+server:
+  address: 0.0.0.0
+  ssl:
+    enabled: true
+    bundle: expiration
+    enabled-protocols: TLSv1.2,TLSv1.3
+
+stockflow:
+  catalog:
+    grpc:
+      host: ${CATALOG_GRPC_HOST:catalog.qa.stockflow.internal}
+      ca-file: /app/runtime/catalog.pem
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
