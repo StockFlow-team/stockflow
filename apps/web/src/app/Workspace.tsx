@@ -1,5 +1,5 @@
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import {
@@ -111,6 +111,27 @@ export default function Workspace({
   // Reuse the identifier when retrying the same movement.
   const pendingMovement = useRef<MovementRequest | null>(null)
 
+  useEffect(() => {
+    function handleBack(event: Event) {
+      const menu = document.querySelector('[role="listbox"]')
+      if (menu) {
+        event.preventDefault()
+        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      } else if (busy || page !== 'Dashboard') {
+        event.preventDefault()
+        if (busy) return
+        if (page === 'Products' && editingId) {
+          resetProduct()
+        } else {
+          setPage('Dashboard')
+        }
+        window.scrollTo(0, 0)
+      }
+    }
+    window.addEventListener('stockflow:back', handleBack)
+    return () => window.removeEventListener('stockflow:back', handleBack)
+  }, [busy, editingId, page])
+
   const productsById = new Map(
     data.products.map((item) => [item.id, item]),
   )
@@ -193,6 +214,7 @@ export default function Workspace({
     })
 
     setPage('Products')
+    window.scrollTo(0, 0)
   }
 
   function resetProduct() {
@@ -334,6 +356,9 @@ export default function Workspace({
         minHeight: '100vh',
         display: 'flex',
         flexDirection: { xs: 'column', md: 'row' },
+        '& .MuiButton-root': { minHeight: { xs: 48, md: 'auto' } },
+        '& .MuiTableCell-root': { px: { xs: 1, md: 2 } },
+        '& .MuiTableContainer-root': { maxWidth: '100%', overflowX: 'auto' },
       }}
     >
       <Box
@@ -343,24 +368,49 @@ export default function Workspace({
           flexShrink: 0,
           bgcolor: '#14243B',
           color: 'white',
-          p: 2,
+          p: { xs: 1.5, md: 2 },
         }}
       >
-        <Stack spacing={3}>
+        <Box sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr auto', md: '1fr' },
+          alignItems: 'center',
+          rowGap: { xs: 1, md: 3 },
+        }}>
           <Typography variant="h5">
             StockFlow
           </Typography>
 
           <Typography
             variant="overline"
-            sx={{ color: '#CBD5E1' }}
+            sx={{ color: '#CBD5E1', display: { xs: 'none', md: 'block' } }}
           >
             WORKSPACE
           </Typography>
 
+          <TextField
+            select
+            value={page}
+            onChange={(event) => setPage(event.target.value as Page)}
+            slotProps={{ select: { SelectDisplayProps: { 'aria-label': 'Workspace section' } } }}
+            sx={{
+              gridColumn: '1 / -1',
+              display: { xs: 'flex', md: 'none' },
+              bgcolor: 'white',
+              borderRadius: 1,
+              '& .MuiSelect-select': { py: 1.5 },
+            }}
+          >
+            {navigation.map(({ page: label, icon: Icon }) => (
+              <MenuItem key={label} value={label} sx={{ minHeight: 48 }}>
+                <Icon sx={{ mr: 1, verticalAlign: 'middle' }} />
+                {label}
+              </MenuItem>
+            ))}
+          </TextField>
+
           <Stack
-            direction={{ xs: 'row', md: 'column' }}
-            sx={{ flexWrap: 'wrap' }}
+            sx={{ display: { xs: 'none', md: 'flex' } }}
             spacing={1}
             useFlexGap
           >
@@ -392,13 +442,15 @@ export default function Workspace({
             onClick={onLogout}
             disabled={busy}
             sx={{
+              gridRow: { xs: 1, md: 'auto' },
+              gridColumn: { xs: 2, md: 'auto' },
               justifyContent: 'flex-start',
               color: 'white',
             }}
           >
             Sign out
           </Button>
-        </Stack>
+        </Box>
       </Box>
 
       <Box
@@ -418,9 +470,11 @@ export default function Workspace({
             }}
           >
             <Box>
-              <Typography variant="h4">{page}</Typography>
+              <Typography variant="h4" sx={{ fontSize: { xs: 23, md: '2.125rem' } }}>
+                {page}
+              </Typography>
 
-              <Typography color="text.secondary">
+              <Typography color="text.secondary" sx={{ display: { xs: 'none', md: 'block' } }}>
                 Inventory Management Workspace
               </Typography>
             </Box>
@@ -719,6 +773,7 @@ export default function Workspace({
                       <TextField
                         label="Quantity"
                         type="number"
+                        slotProps={{ htmlInput: { inputMode: 'numeric', min: 1, step: 1 } }}
                         value={quantity}
                         required
                         disabled={busy}

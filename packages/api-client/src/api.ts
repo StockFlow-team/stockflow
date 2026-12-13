@@ -13,6 +13,8 @@ const HTTP_ERROR_MESSAGES: Record<number, string> = {
   409: 'The operation conflicts with existing data.',
   422: 'The operation could not be processed.',
   429: 'Too many requests. Please try again.',
+  503: 'Service unavailable. Check your connection and try again.',
+  504: 'The service took too long to respond. Refresh before retrying.',
 }
 
 export class ApiError extends Error {

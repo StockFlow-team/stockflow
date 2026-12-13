@@ -1,5 +1,11 @@
 import { createStockFlowClient } from '@stockflow/api-client'
 
+declare global {
+  interface Window {
+    stockFlowFetch?: typeof fetch
+  }
+}
+
 export const {
   listProducts,
   createProduct,
@@ -8,4 +14,4 @@ export const {
   listMovements,
   registerMovement,
   loadWorkspace,
-} = createStockFlowClient()
+} = createStockFlowClient('', window.stockFlowFetch)
