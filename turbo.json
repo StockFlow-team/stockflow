@@ -18,6 +18,10 @@
         "VITE_*"
       ]
     },
+    "desktop#build": {
+      "dependsOn": ["web#build"],
+      "outputs": ["dist/**"]
+    },
     "lint": {
       "outputs": []
     },

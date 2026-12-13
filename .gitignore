@@ -27,6 +27,7 @@ local.properties
 # Node.js
 node_modules/
 dist/
+/apps/desktop/release/
 coverage/
 .vite/
 .next/

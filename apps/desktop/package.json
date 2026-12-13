@@ -1,0 +1,60 @@
+{
+  "name": "desktop",
+  "productName": "StockFlow",
+  "version": "0.1.0",
+  "description": "StockFlow Inventory Management",
+  "author": "StockFlow",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/renderer.mjs",
+    "lint": "eslint .",
+    "test": "node --test tests/transport.test.mjs",
+    "start": "set \"ELECTRON_RUN_AS_NODE=\" && electron .",
+    "package:win": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.6",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "eslint": "^10.15.0",
+    "globals": "^17.14.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.73.0"
+  },
+  "build": {
+    "appId": "com.stockflow.desktop",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "dist/*.js",
+      "dist/renderer/index.html",
+      "dist/renderer/assets/**/*",
+      "resources/icon.png"
+    ],
+    "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
+    "win": {
+      "icon": "resources/icon.png",
+      "target": ["nsis"],
+      "artifactName": "StockFlow-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "StockFlow"
+    }
+  }
+}

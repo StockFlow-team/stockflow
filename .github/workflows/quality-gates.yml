@@ -123,6 +123,8 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install workspace dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci
 
       - name: Execute frontend lint
@@ -135,7 +137,11 @@ jobs:
         run: npm run build
 
       - name: Verify frontend artifacts
-        run: test -f apps/web/dist/index.html
+        run: |
+          test -f apps/web/dist/index.html
+          test -s apps/desktop/dist/main.js
+          cmp apps/web/dist/index.html apps/desktop/dist/renderer/index.html
+          diff -qr apps/web/dist/assets apps/desktop/dist/renderer/assets
 
       - name: Prepare frontend integrity metadata
         shell: bash
