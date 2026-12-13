@@ -52,6 +52,15 @@ variable "load_balancer" {
   default = null
 }
 
+variable "additional_load_balancers" {
+  description = "Additional ECS registrations that keep the existing private listener attached."
+  type = list(object({
+    target_group_arn = string
+    port_name        = string
+  }))
+  default = []
+}
+
 variable "tags" {
   description = "Workload ownership."
   type        = map(string)
