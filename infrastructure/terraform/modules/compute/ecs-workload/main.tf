@@ -31,12 +31,16 @@ resource "aws_ecs_task_definition" "this" {
     user                   = "10001:10001"
     essential              = true
     readonlyRootFilesystem = true
-    linuxParameters        = { capabilities = { drop = ["ALL"] } }
-    stopTimeout            = 60
-    mountPoints            = [{ sourceVolume = "runtime", containerPath = "/app/runtime", readOnly = false }]
-    portMappings           = [for name, port in var.ports : { name = name, containerPort = port, protocol = "tcp" }]
-    environment            = [for name, value in var.environment : { name = name, value = value }]
-    secrets                = [for name, arn in var.secret_refs : { name = name, valueFrom = arn }]
+    # Keep the defaults returned by ECS explicit so a service-only update does
+    # not register a new task revision. awsvpc uses identical host and container ports.
+    linuxParameters = { capabilities = { add = [], drop = ["ALL"] } }
+    stopTimeout     = 60
+    mountPoints     = [{ sourceVolume = "runtime", containerPath = "/app/runtime", readOnly = false }]
+    portMappings    = [for name, port in var.ports : { name = name, containerPort = port, hostPort = port, protocol = "tcp" }]
+    systemControls  = []
+    volumesFrom     = []
+    environment     = [for name, value in var.environment : { name = name, value = value }]
+    secrets         = [for name, arn in var.secret_refs : { name = name, valueFrom = arn }]
     healthCheck = {
       command     = var.health_check
       interval    = 15
@@ -73,6 +77,17 @@ resource "aws_ecs_service" "this" {
 
   deployment_minimum_healthy_percent = 0
   deployment_maximum_percent         = 100
+
+  health_check_grace_period_seconds = var.load_balancer == null ? null : 90
+
+  dynamic "load_balancer" {
+    for_each = var.load_balancer == null ? [] : [var.load_balancer]
+    content {
+      target_group_arn = load_balancer.value.target_group_arn
+      container_name   = var.name
+      container_port   = var.ports[load_balancer.value.port_name]
+    }
+  }
 
   deployment_circuit_breaker {
     enable   = true
