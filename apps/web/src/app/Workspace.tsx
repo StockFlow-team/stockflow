@@ -30,12 +30,10 @@ import SwapVertIcon from '@mui/icons-material/SwapVert'
 import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 
-import {
-  createProduct,
-  updateProduct,
-  registerMovement,
-  loadWorkspace,
-} from '../services/stockflow'
+import EventOutlinedIcon from '@mui/icons-material/EventOutlined'
+import type { Session } from '@stockflow/api-client'
+import Expiration from './Expiration'
+import { errorMessage, formatNumber, localizeValidation, movementLabels, roleLabels } from './presentation'
 
 import {
   LOW_STOCK_THRESHOLD,
@@ -56,11 +54,20 @@ type Page =
   | 'Inventory'
   | 'Stock Movements'
   | 'Low Stock'
+  | 'Expiration'
 
 interface Props {
-  token: string
-  initialData: WorkspaceData
+  session: Session
   onLogout: () => void
+}
+
+const pageLabels: Record<Page, string> = {
+  Dashboard: 'Panel principal',
+  Products: 'Productos',
+  Inventory: 'Inventario',
+  'Stock Movements': 'Movimientos de inventario',
+  'Low Stock': 'Stock bajo',
+  Expiration: 'Caducidades',
 }
 
 const navigation = [
@@ -69,6 +76,7 @@ const navigation = [
   { page: 'Inventory', icon: WarehouseOutlinedIcon },
   { page: 'Stock Movements', icon: SwapVertIcon },
   { page: 'Low Stock', icon: NotificationsOutlinedIcon },
+  { page: 'Expiration', icon: EventOutlinedIcon },
 ] as const
 
 const emptyProduct: ProductRequest = {
@@ -78,21 +86,20 @@ const emptyProduct: ProductRequest = {
   category: '',
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : 'An unexpected error occurred.'
-}
-
 export default function Workspace({
-  token,
-  initialData,
+  session,
   onLogout,
 }: Props) {
   const [page, setPage] = useState<Page>('Dashboard')
-  const [data, setData] = useState(initialData)
-
-  const [busy, setBusy] = useState(false)
+  const { token, api, profile, can } = session
+  const { createProduct, updateProduct, registerMovement, loadWorkspace } = api
+  const editCatalog = can('catalog.write')
+  const moveStock = can('inventory.write')
+  const sections = navigation.filter(item => item.page !== 'Expiration' || can('expiration.read'))
+  const [data, setData] = useState<WorkspaceData>({ products: [], inventory: [], movements: [] })
+  const [loaded, setLoaded] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -112,11 +119,31 @@ export default function Workspace({
   const pendingMovement = useRef<MovementRequest | null>(null)
 
   useEffect(() => {
+    let active = true
+    loadWorkspace(token).then(result => {
+      if (active) {
+        setData(result)
+        setLoaded(true)
+      }
+    }).catch(error => {
+      if (active) setError(errorMessage(error))
+    }).finally(() => {
+      if (active) setBusy(false)
+    })
+    return () => { active = false }
+  }, [loadWorkspace, token])
+
+  useEffect(() => {
     function handleBack(event: Event) {
       const menu = document.querySelector('[role="listbox"]')
       if (menu) {
         event.preventDefault()
         menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      } else if (document.querySelector('[role="dialog"]')) {
+        event.preventDefault()
+        document.querySelector('[role="dialog"]')?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        )
       } else if (busy || page !== 'Dashboard') {
         event.preventDefault()
         if (busy) return
@@ -163,10 +190,12 @@ export default function Workspace({
 
     try {
       setData(await loadWorkspace(token))
-      setSuccess('Workspace refreshed.')
+      setLoaded(true)
+      setSuccess('Datos actualizados.')
     } catch (exception) {
       setError(errorMessage(exception))
     } finally {
+      setRevision(value => value + 1)
       lock.current = false
       setBusy(false)
     }
@@ -191,7 +220,7 @@ export default function Workspace({
         setData(await loadWorkspace(token))
       } catch (exception) {
         setError(
-          'The operation succeeded, but data could not be refreshed. ' +
+          'La operación se completó, pero no se pudieron actualizar los datos. ' +
           errorMessage(exception),
         )
       }
@@ -233,7 +262,7 @@ export default function Workspace({
     }
 
     if (!body.sku || !body.name || !body.category) {
-      setError('SKU, name and category are required.')
+      setError('Ingresa el SKU, el nombre y la categoría del producto.')
       return
     }
 
@@ -245,7 +274,7 @@ export default function Workspace({
       }
 
       resetProduct()
-    }, editingId ? 'Product updated.' : 'Product created.')
+    }, editingId ? 'Producto actualizado.' : 'Producto creado.')
   }
 
   function saveMovement(event: FormEvent) {
@@ -258,7 +287,7 @@ export default function Workspace({
       !Number.isSafeInteger(units) ||
       units <= 0
     ) {
-      setError('Select a product and enter a positive integer.')
+      setError('Selecciona un producto e ingresa una cantidad entera mayor que cero.')
       return
     }
 
@@ -286,7 +315,7 @@ export default function Workspace({
 
       pendingMovement.current = null
       setQuantity('1')
-    }, 'Stock movement registered.')
+    }, 'Movimiento de inventario registrado.')
   }
 
   function productName(productId: string) {
@@ -295,14 +324,14 @@ export default function Workspace({
 
   function stockStatus(stock: number) {
     if (stock === 0) {
-      return <Chip label="Out of Stock" color="error" size="small" />
+      return <Chip label="Sin stock" color="error" size="small" />
     }
 
     if (stock <= LOW_STOCK_THRESHOLD) {
-      return <Chip label="Low Stock" color="warning" size="small" />
+      return <Chip label="Stock bajo" color="warning" size="small" />
     }
 
-    return <Chip label="In Stock" color="success" size="small" />
+    return <Chip label="En stock" color="success" size="small" />
   }
 
   function inventoryTable(items: InventoryItem[]) {
@@ -311,10 +340,10 @@ export default function Workspace({
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Product</TableCell>
+              <TableCell>Producto</TableCell>
               <TableCell>SKU</TableCell>
-              <TableCell align="right">Quantity</TableCell>
-              <TableCell>Status</TableCell>
+              <TableCell align="right">Cantidad</TableCell>
+              <TableCell>Estado</TableCell>
             </TableRow>
           </TableHead>
 
@@ -322,7 +351,7 @@ export default function Workspace({
             {items.length === 0 && (
               <TableRow>
                 <TableCell colSpan={4}>
-                  No inventory records found.
+                  No se encontraron registros de inventario.
                 </TableCell>
               </TableRow>
             )}
@@ -336,7 +365,7 @@ export default function Workspace({
                 </TableCell>
 
                 <TableCell align="right">
-                  {item.quantity}
+                  {formatNumber(item.quantity)}
                 </TableCell>
 
                 <TableCell>
@@ -385,14 +414,14 @@ export default function Workspace({
             variant="overline"
             sx={{ color: '#CBD5E1', display: { xs: 'none', md: 'block' } }}
           >
-            WORKSPACE
+            {roleLabels[profile.role]}
           </Typography>
 
           <TextField
             select
             value={page}
             onChange={(event) => setPage(event.target.value as Page)}
-            slotProps={{ select: { SelectDisplayProps: { 'aria-label': 'Workspace section' } } }}
+            slotProps={{ select: { SelectDisplayProps: { 'aria-label': 'Sección de la aplicación' } } }}
             sx={{
               gridColumn: '1 / -1',
               display: { xs: 'flex', md: 'none' },
@@ -401,10 +430,10 @@ export default function Workspace({
               '& .MuiSelect-select': { py: 1.5 },
             }}
           >
-            {navigation.map(({ page: label, icon: Icon }) => (
+            {sections.map(({ page: label, icon: Icon }) => (
               <MenuItem key={label} value={label} sx={{ minHeight: 48 }}>
                 <Icon sx={{ mr: 1, verticalAlign: 'middle' }} />
-                {label}
+                {pageLabels[label]}
               </MenuItem>
             ))}
           </TextField>
@@ -414,7 +443,7 @@ export default function Workspace({
             spacing={1}
             useFlexGap
           >
-            {navigation.map((item) => {
+            {sections.map((item) => {
               const Icon = item.icon
 
               return (
@@ -431,7 +460,7 @@ export default function Workspace({
                         : 'transparent',
                   }}
                 >
-                  {item.page}
+                  {pageLabels[item.page]}
                 </Button>
               )
             })}
@@ -440,7 +469,6 @@ export default function Workspace({
           <Button
             startIcon={<LogoutIcon />}
             onClick={onLogout}
-            disabled={busy}
             sx={{
               gridRow: { xs: 1, md: 'auto' },
               gridColumn: { xs: 2, md: 'auto' },
@@ -448,7 +476,7 @@ export default function Workspace({
               color: 'white',
             }}
           >
-            Sign out
+            Cerrar sesión
           </Button>
         </Box>
       </Box>
@@ -471,11 +499,11 @@ export default function Workspace({
           >
             <Box>
               <Typography variant="h4" sx={{ fontSize: { xs: 23, md: '2.125rem' } }}>
-                {page}
+                {pageLabels[page]}
               </Typography>
 
               <Typography color="text.secondary" sx={{ display: { xs: 'none', md: 'block' } }}>
-                Inventory Management Workspace
+                {profile.displayName} · {roleLabels[profile.role]}
               </Typography>
             </Box>
 
@@ -484,14 +512,14 @@ export default function Workspace({
               disabled={busy}
               onClick={() => void refresh()}
             >
-              Refresh
+              Actualizar
             </Button>
           </Stack>
 
           {busy && (
             <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-              <CircularProgress size={20} />
-              <Typography>Processing request...</Typography>
+              <CircularProgress size={20} aria-label="Procesando solicitud" />
+              <Typography>Procesando solicitud…</Typography>
             </Stack>
           )}
 
@@ -507,7 +535,11 @@ export default function Workspace({
             </Alert>
           )}
 
-          {page === 'Dashboard' && (
+          {page === 'Expiration' && can('expiration.read') && (
+            <Expiration session={session} products={data.products} revision={revision} />
+          )}
+
+          {loaded && page === 'Dashboard' && (
             <>
               <Box
                 sx={{
@@ -520,10 +552,10 @@ export default function Workspace({
                 }}
               >
                 {[
-                  ['Loaded Products', data.products.length],
-                  ['Reported Units', totalUnits],
-                  ['Low Stock Items', lowStock.length],
-                  ['Loaded Movements', data.movements.length],
+                  ['Productos registrados', formatNumber(data.products.length)],
+                  ['Unidades en stock', formatNumber(totalUnits)],
+                  ['Productos con stock bajo', formatNumber(lowStock.length)],
+                  ['Movimientos registrados', formatNumber(data.movements.length)],
                 ].map(([label, value]) => (
                   <Card key={label}>
                     <CardContent>
@@ -540,53 +572,53 @@ export default function Workspace({
               </Box>
 
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                <Button
+                {editCatalog && <Button
                   variant="contained"
                   onClick={() => {
                     resetProduct()
                     setPage('Products')
                   }}
                 >
-                  New Product
-                </Button>
+                  Nuevo producto
+                </Button>}
 
-                <Button
+                {moveStock && <Button
                   variant="outlined"
                   onClick={() => {
                     setMovementType('IN')
                     setPage('Stock Movements')
                   }}
                 >
-                  Stock Entry
-                </Button>
+                  Entrada de inventario
+                </Button>}
 
-                <Button
+                {moveStock && <Button
                   variant="outlined"
                   onClick={() => {
                     setMovementType('OUT')
                     setPage('Stock Movements')
                   }}
                 >
-                  Stock Withdrawal
-                </Button>
+                  Salida de inventario
+                </Button>}
               </Stack>
 
               <Typography variant="h6">
-                Inventory Overview
+                Resumen del inventario
               </Typography>
 
               {inventoryTable(data.inventory)}
             </>
           )}
 
-          {page === 'Products' && (
+          {loaded && page === 'Products' && (
             <>
-              <Card>
+              {editCatalog && <Card>
                 <CardContent>
-                  <Box component="form" onSubmit={saveProduct}>
+                  <Box component="form" onInvalid={localizeValidation} onSubmit={saveProduct}>
                     <Stack spacing={2}>
                       <Typography variant="h6">
-                        {editingId ? 'Edit Product' : 'New Product'}
+                        {editingId ? 'Editar producto' : 'Nuevo producto'}
                       </Typography>
 
                       <TextField
@@ -603,7 +635,7 @@ export default function Workspace({
                       />
 
                       <TextField
-                        label="Product Name"
+                        label="Nombre del producto"
                         required
                         disabled={busy}
                         value={product.name}
@@ -616,7 +648,7 @@ export default function Workspace({
                       />
 
                       <TextField
-                        label="Category"
+                        label="Categoría"
                         required
                         disabled={busy}
                         value={product.category}
@@ -629,7 +661,7 @@ export default function Workspace({
                       />
 
                       <TextField
-                        label="Description"
+                        label="Descripción"
                         multiline
                         minRows={2}
                         disabled={busy}
@@ -648,7 +680,7 @@ export default function Workspace({
                           variant="contained"
                           disabled={busy}
                         >
-                          {editingId ? 'Update Product' : 'Create Product'}
+                          {editingId ? 'Actualizar producto' : 'Crear producto'}
                         </Button>
 
                         {editingId && (
@@ -656,17 +688,17 @@ export default function Workspace({
                             disabled={busy}
                             onClick={resetProduct}
                           >
-                            Cancel
+                            Cancelar
                           </Button>
                         )}
                       </Stack>
                     </Stack>
                   </Box>
                 </CardContent>
-              </Card>
+              </Card>}
 
               <TextField
-                label="Search products"
+                label="Buscar productos"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
@@ -676,9 +708,9 @@ export default function Workspace({
                   <TableHead>
                     <TableRow>
                       <TableCell>SKU</TableCell>
-                      <TableCell>Name</TableCell>
-                      <TableCell>Category</TableCell>
-                      <TableCell>Action</TableCell>
+                      <TableCell>Nombre</TableCell>
+                      <TableCell>Categoría</TableCell>
+                      {editCatalog && <TableCell>Acción</TableCell>}
                     </TableRow>
                   </TableHead>
 
@@ -686,7 +718,7 @@ export default function Workspace({
                     {filteredProducts.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={4}>
-                          No products found.
+                          No se encontraron productos.
                         </TableCell>
                       </TableRow>
                     )}
@@ -696,15 +728,15 @@ export default function Workspace({
                         <TableCell>{item.sku}</TableCell>
                         <TableCell>{item.name}</TableCell>
                         <TableCell>{item.category ?? '—'}</TableCell>
-                        <TableCell>
+                        {editCatalog && <TableCell>
                           <Button
                             size="small"
                             disabled={busy}
                             onClick={() => editProduct(item)}
                           >
-                            Edit
+                            Editar
                           </Button>
-                        </TableCell>
+                        </TableCell>}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -713,23 +745,23 @@ export default function Workspace({
             </>
           )}
 
-          {page === 'Inventory' && (
+          {loaded && page === 'Inventory' && (
             inventoryTable(data.inventory)
           )}
 
-          {page === 'Stock Movements' && (
+          {loaded && page === 'Stock Movements' && (
             <>
-              <Card>
+              {moveStock && <Card>
                 <CardContent>
-                  <Box component="form" onSubmit={saveMovement}>
+                  <Box component="form" onInvalid={localizeValidation} onSubmit={saveMovement}>
                     <Stack spacing={2}>
                       <Typography variant="h6">
-                        Register Stock Movement
+                        Registrar movimiento de inventario
                       </Typography>
 
                       <TextField
                         select
-                        label="Product"
+                        label="Producto"
                         value={selectedProduct}
                         required
                         disabled={busy}
@@ -738,7 +770,7 @@ export default function Workspace({
                         }
                       >
                         <MenuItem value="">
-                          Select a product
+                          Selecciona un producto
                         </MenuItem>
 
                         {data.products
@@ -752,7 +784,7 @@ export default function Workspace({
 
                       <TextField
                         select
-                        label="Movement Type"
+                        label="Tipo de movimiento"
                         value={movementType}
                         disabled={busy}
                         onChange={(event) =>
@@ -762,16 +794,16 @@ export default function Workspace({
                         }
                       >
                         <MenuItem value="IN">
-                          Stock Entry (IN)
+                          {movementLabels.IN}
                         </MenuItem>
 
                         <MenuItem value="OUT">
-                          Stock Withdrawal (OUT)
+                          {movementLabels.OUT}
                         </MenuItem>
                       </TextField>
 
                       <TextField
-                        label="Quantity"
+                        label="Cantidad"
                         type="number"
                         slotProps={{ htmlInput: { inputMode: 'numeric', min: 1, step: 1 } }}
                         value={quantity}
@@ -785,25 +817,25 @@ export default function Workspace({
                         variant="contained"
                         disabled={busy}
                       >
-                        Register Movement
+                        Registrar movimiento
                       </Button>
                     </Stack>
                   </Box>
                 </CardContent>
-              </Card>
+              </Card>}
 
               <Typography variant="h6">
-                Movement History
+                Historial de movimientos
               </Typography>
 
               <TableContainer component={Paper} variant="outlined">
                 <Table size="small">
                   <TableHead>
                     <TableRow>
-                      <TableCell>Product</TableCell>
-                      <TableCell>Type</TableCell>
-                      <TableCell align="right">Quantity</TableCell>
-                      <TableCell align="right">Balance After</TableCell>
+                      <TableCell>Producto</TableCell>
+                      <TableCell>Tipo</TableCell>
+                      <TableCell align="right">Cantidad</TableCell>
+                      <TableCell align="right">Saldo final</TableCell>
                     </TableRow>
                   </TableHead>
 
@@ -811,7 +843,7 @@ export default function Workspace({
                     {data.movements.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={4}>
-                          No movements registered.
+                          No se han registrado movimientos.
                         </TableCell>
                       </TableRow>
                     )}
@@ -825,17 +857,17 @@ export default function Workspace({
                         <TableCell>
                           <Chip
                             size="small"
-                            label={item.type}
+                            label={movementLabels[item.type]}
                             color={item.type === 'IN' ? 'success' : 'warning'}
                           />
                         </TableCell>
 
                         <TableCell align="right">
-                          {item.quantity}
+                          {formatNumber(item.quantity)}
                         </TableCell>
 
                         <TableCell align="right">
-                          {item.quantityAfter ?? '—'}
+                          {item.quantityAfter == null ? '—' : formatNumber(item.quantityAfter)}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -845,11 +877,11 @@ export default function Workspace({
             </>
           )}
 
-          {page === 'Low Stock' && (
+          {loaded && page === 'Low Stock' && (
             <>
               <Alert severity="info">
-                Monitoring threshold: {LOW_STOCK_THRESHOLD} units.
-                Notifications are handled by the n8n workflow.
+                El umbral de stock bajo es de {formatNumber(LOW_STOCK_THRESHOLD)} unidades.
+                El flujo de n8n gestiona las notificaciones.
               </Alert>
 
               {inventoryTable(lowStock)}
