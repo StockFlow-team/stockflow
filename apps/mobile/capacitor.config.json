@@ -1,0 +1,21 @@
+{
+  "appId": "com.stockflow.mobile",
+  "appName": "StockFlow",
+  "webDir": "dist",
+  "loggingBehavior": "none",
+  "server": {
+    "hostname": "localhost",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "resolveServiceWorkerRequests": false
+  },
+  "plugins": {
+    "CapacitorHttp": { "disabled": true },
+    "CapacitorCookies": { "disabled": true },
+    "SystemBars": { "insetsHandling": "native" }
+  }
+}

@@ -15,6 +15,10 @@
     "build:desktop": "turbo run build --filter=desktop",
     "dev:desktop": "npm run build:desktop && npm run start --workspace=desktop",
     "package:desktop": "npm run build:desktop && npm run package:win --workspace=desktop",
+    "build:mobile": "turbo run build --filter=mobile",
+    "sync:mobile": "npm run build:mobile && npm run sync --workspace=mobile",
+    "dev:mobile": "npm run sync:mobile && npm run open --workspace=mobile",
+    "package:mobile": "npm run sync:mobile && npm run package:qa --workspace=mobile",
     "lint": "turbo run lint",
     "dev": "turbo run dev",
     "test": "turbo run test"

@@ -22,6 +22,11 @@
       "dependsOn": ["web#build"],
       "outputs": ["dist/**"]
     },
+    "mobile#build": {
+      "dependsOn": ["web#build"],
+      "inputs": ["$TURBO_DEFAULT$", "!android/**"],
+      "outputs": ["dist/**"]
+    },
     "lint": {
       "outputs": []
     },
