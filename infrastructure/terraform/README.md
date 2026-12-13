@@ -38,9 +38,10 @@ and `elastic_ip_association_id`. Use `public_ip` for the Elastic IP.
 
 QA also exposes `public_subnet_ids`, `security_group_ids`,
 `ecr_repository_names`, `ecr_repository_urls` and `ecr_repository_arns`.
-The ECR maps use full repository names as keys. The verified QA state has
-22 outputs and 14 managed resource instances. There are no private subnets
-in the observed QA VPC.
+The ECR maps use full repository names as keys. The QA ECS foundation provides
+private application and database subnets. When web access is enabled, use
+`web_url` and `web_bucket` with the [QA web runbook](../../docs/runbooks/qa-public-web.md)
+for publication, demo authentication, bucket ownership and TLS boundaries.
 
 ## Cost Management
 
