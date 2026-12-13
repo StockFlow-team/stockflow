@@ -4,22 +4,38 @@ const backends = new Map([
   ['qa', 'https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com'],
 ])
 
+const uuid = '[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}'
+const batch = new RegExp(`^/api/expiration/batches/${uuid}$`)
+const close = new RegExp(`^/api/expiration/batches/${uuid}/close$`)
+const filters = new RegExp(
+  `^\\?limit=(?:[1-9]\\d?|100)&offset=(?:0|[1-9]\\d{0,3}|10000)(?:&productId=${uuid})?` +
+  '(?:&status=(?:VALID|EXPIRING_SOON|EXPIRES_TODAY|EXPIRED|CLOSED))?$',
+)
+
 function supported(method: string, { pathname, search }: URL): boolean {
   if (method === 'GET' && pathname === '/api/catalog/products') {
     return /^\?limit=[1-9]\d*&offset=\d+$/.test(search)
   }
 
+  if (method === 'GET' && pathname === '/api/expiration/batches') {
+    return filters.test(search)
+  }
   if (search) return false
 
   switch (method) {
     case 'GET':
-      return pathname === '/api/inventory/items' ||
+      return pathname === '/api/identity/me' || pathname === '/api/expiration/summary' ||
+        pathname === '/api/expiration/settings' || batch.test(pathname) ||
+        pathname === '/api/inventory/items' ||
         pathname === '/api/inventory/movements'
     case 'POST':
-      return pathname === '/api/catalog/products' ||
+      return pathname === '/api/identity/register' || pathname === '/api/identity/login' ||
+        pathname === '/api/expiration/batches' || close.test(pathname) ||
+        pathname === '/api/catalog/products' ||
         pathname === '/api/inventory/movements'
     case 'PUT':
-      return /^\/api\/catalog\/products\/[\w-]+$/.test(pathname)
+      return pathname === '/api/expiration/settings' || batch.test(pathname) ||
+        /^\/api\/catalog\/products\/[\w-]+$/.test(pathname)
     default:
       return false
   }
@@ -31,9 +47,14 @@ function failure(status: number) {
 
 // Only the main process selects a destination. Never forward cookies, proxy
 // headers, redirects or server-supplied HTML to the local renderer.
-export function createTransport(environment = 'qa', send: typeof fetch = fetch) {
-  const origin = backends.get(environment)
-  if (!origin || !origin.startsWith('https://')) {
+export function createTransport(
+  environment = 'qa', send: typeof fetch = fetch,
+  localOrigin?: typeof import('./development/loopback.js').origin,
+) {
+  const origin = environment === 'local' ? localOrigin : backends.get(environment)
+  if (!origin || (environment === 'local'
+    ? !/^http:\/\/127\.0\.0\.1:5173$/.test(origin)
+    : !origin.startsWith('https://'))) {
     throw new Error('Unsupported StockFlow environment.')
   }
 
@@ -50,15 +71,15 @@ export function createTransport(environment = 'qa', send: typeof fetch = fetch) 
       return failure(403)
     }
 
-    const authorization = headers.get('authorization')
-    if (!authorization || !/^Bearer \S+$/.test(authorization)) {
+    const anonymous = method === 'POST' &&
+      (url.pathname === '/api/identity/register' || url.pathname === '/api/identity/login')
+    const authorization = anonymous ? null : headers.get('authorization')
+    if (!anonymous && (!authorization || !/^Bearer \S+$/.test(authorization))) {
       return failure(401)
     }
 
-    const outgoing = new Headers({
-      Accept: 'application/json',
-      Authorization: authorization,
-    })
+    const outgoing = new Headers({ Accept: 'application/json' })
+    if (authorization) outgoing.set('Authorization', authorization)
 
     let body: string | undefined
     if (method !== 'GET') {
