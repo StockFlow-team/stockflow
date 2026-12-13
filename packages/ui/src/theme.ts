@@ -1,4 +1,5 @@
 
+import { esES } from '@mui/material/locale'
 import { createTheme } from '@mui/material/styles'
 
 export const stockFlowTheme = createTheme({
@@ -59,6 +60,14 @@ export const stockFlowTheme = createTheme({
   },
 
   components: {
+    MuiAlert: esES.components?.MuiAlert,
+    MuiAutocomplete: {
+      defaultProps: {
+        ...esES.components?.MuiAutocomplete?.defaultProps,
+        openText: 'Abrir',
+        noOptionsText: 'No se encontraron productos.',
+      },
+    },
     MuiButton: {
       defaultProps: {
         disableElevation: true,

@@ -1,6 +1,9 @@
-import { createApiRequest } from './api'
+import { createApiRequest } from './api.ts'
 
 import type {
+  LoginRequest, RegistrationRequest, LoginResponse, UserProfile,
+  ProductBatch, BatchRegistration, BatchUpdate, BatchFilters,
+  ExpirationSettings, ExpirationSummary,
   Product,
   ProductRequest,
   InventoryItem,
@@ -76,6 +79,66 @@ function isMovement(
 
 export function createStockFlowClient(baseUrl = '', fetcher?: typeof fetch) {
   const apiRequest = createApiRequest(baseUrl, fetcher)
+
+  function register({ displayName, email, password }: RegistrationRequest) {
+    return apiRequest<UserProfile>('identity', '/register', {
+      method: 'POST', body: { displayName, email, password },
+    })
+  }
+
+  function login({ email, password }: LoginRequest) {
+    return apiRequest<LoginResponse>('identity', '/login', {
+      method: 'POST', body: { email, password },
+    })
+  }
+
+  function getProfile(token: string, signal?: AbortSignal) {
+    return apiRequest<UserProfile>('identity', '/me', { token, signal })
+  }
+
+  function listBatches(token: string, filters: BatchFilters = {}) {
+    const { productId, status, limit = 20, offset = 0 } = filters
+    const query = new URLSearchParams({ limit: String(limit), offset: String(offset) })
+    if (productId) query.set('productId', productId)
+    if (status) query.set('status', status)
+    return apiRequest<ProductBatch[]>('expiration', `/batches?${query}`, { token })
+  }
+
+  function getBatch(token: string, id: string) {
+    return apiRequest<ProductBatch>('expiration', `/batches/${encodeURIComponent(id)}`, { token })
+  }
+
+  function registerBatch(token: string, { productId, batchCode, manufacturedOn, expiresOn }: BatchRegistration) {
+    return apiRequest<ProductBatch>('expiration', '/batches', {
+      token, method: 'POST', body: { productId, batchCode, manufacturedOn, expiresOn },
+    })
+  }
+
+  function updateBatch(token: string, id: string, { batchCode, manufacturedOn, expiresOn }: BatchUpdate) {
+    return apiRequest<ProductBatch>('expiration', `/batches/${encodeURIComponent(id)}`, {
+      token, method: 'PUT', body: { batchCode, manufacturedOn, expiresOn },
+    })
+  }
+
+  function closeBatch(token: string, id: string) {
+    return apiRequest<ProductBatch>('expiration', `/batches/${encodeURIComponent(id)}/close`, {
+      token, method: 'POST', body: {},
+    })
+  }
+
+  function expirationSummary(token: string) {
+    return apiRequest<ExpirationSummary>('expiration', '/summary', { token })
+  }
+
+  function getExpirationSettings(token: string) {
+    return apiRequest<ExpirationSettings>('expiration', '/settings', { token })
+  }
+
+  function updateExpirationSettings(token: string, { warningDays }: ExpirationSettings) {
+    return apiRequest<ExpirationSettings>('expiration', '/settings', {
+      token, method: 'PUT', body: { warningDays },
+    })
+  }
 
   async function listProducts(
     token: string,
@@ -210,6 +273,17 @@ export function createStockFlowClient(baseUrl = '', fetcher?: typeof fetch) {
   }
 
   return {
+    register,
+    login,
+    getProfile,
+    listBatches,
+    getBatch,
+    registerBatch,
+    updateBatch,
+    closeBatch,
+    expirationSummary,
+    getExpirationSettings,
+    updateExpirationSettings,
     listProducts,
     createProduct,
     updateProduct,

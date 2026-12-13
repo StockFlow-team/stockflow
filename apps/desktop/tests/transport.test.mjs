@@ -72,3 +72,41 @@ test('preserves an expired session status and sanitizes network failures', async
     assert.equal(await result.text(), '')
   }
 })
+
+test('local access needs the development module and a fixed loopback endpoint', async () => {
+  assert.throws(() => createTransport('local'))
+  for (const origin of ['http://localhost:5173', 'http://127.0.0.1:8083', 'https://example.org']) {
+    assert.throws(() => createTransport('local', fetch, origin))
+  }
+  const { origin } = await import('../src/development/loopback.ts')
+  const sent = []
+  const send = createTransport('local', async (url, options) => {
+    sent.push([url, options.headers.has('Authorization')])
+    return Response.json({})
+  }, origin)
+  for (const path of ['/api/identity/login', '/api/identity/register']) {
+    const input = request(path, 'POST')
+    if (path.endsWith('login')) input.headers.delete('Authorization')
+    assert.equal((await send(input)).status, 200)
+    assert.deepEqual(sent.pop(), [origin + path, false])
+  }
+  const root = '/api/expiration/batches'
+  const id = '11111111-2222-3333-4444-555555555555'
+  const item = root + '/' + id
+  for (const [method, path] of [
+    ['GET', '/api/identity/me'],
+    ['GET', '/api/expiration/summary'],
+    ['GET', '/api/expiration/settings'],
+    ['PUT', '/api/expiration/settings'],
+    ['GET', root + '?limit=11&offset=0&productId=' + id + '&status=EXPIRING_SOON'],
+    ['GET', item], ['POST', root], ['PUT', item], ['POST', item + '/close'],
+  ]) {
+    assert.equal((await send(request(path, method))).status, 200)
+    assert.deepEqual(sent.pop(), [origin + path, true])
+  }
+  for (const path of ['/api/identity/login', '/api/identity/me?tenant=x', root + '?limit=999&offset=0',
+    root + '?limit=1&offset=0&redirect=x', root + '/unknown', item + '/close']) {
+    assert.equal((await send(request(path))).status, 403)
+  }
+  assert.equal(sent.length, 0)
+})

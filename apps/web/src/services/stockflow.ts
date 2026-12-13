@@ -6,12 +6,4 @@ declare global {
   }
 }
 
-export const {
-  listProducts,
-  createProduct,
-  updateProduct,
-  listInventory,
-  listMovements,
-  registerMovement,
-  loadWorkspace,
-} = createStockFlowClient('', window.stockFlowFetch)
+export const identity = createStockFlowClient('', window.stockFlowFetch)

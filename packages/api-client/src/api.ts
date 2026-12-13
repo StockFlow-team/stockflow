@@ -1,6 +1,8 @@
-export type ApiService = 'catalog' | 'inventory'
+export type ApiService = 'catalog' | 'inventory' | 'identity' | 'expiration'
 
 const API_PATHS: Record<ApiService, string> = {
+  identity: '/api/identity',
+  expiration: '/api/expiration',
   catalog: '/api/catalog',
   inventory: '/api/inventory',
 }
@@ -28,7 +30,7 @@ export class ApiError extends Error {
 }
 
 export type ApiRequestOptions = Omit<RequestInit, 'body'> & {
-  token: string
+  token?: string
   body?: unknown
 }
 
@@ -68,7 +70,10 @@ export function createApiRequest(
   ): Promise<T> {
     const { token, body, ...requestOptions } = options
 
-    if (!token.trim()) {
+    const anonymous = service === 'identity' && options.method === 'POST' &&
+      (path === '/login' || path === '/register')
+
+    if (!anonymous && !token?.trim()) {
       throw new ApiError('Authentication is required.', 401)
     }
 
@@ -79,7 +84,8 @@ export function createApiRequest(
     const headers = new Headers(requestOptions.headers)
 
     headers.set('Accept', 'application/json')
-    headers.set('Authorization', `Bearer ${token}`)
+    if (anonymous) headers.delete('Authorization')
+    else headers.set('Authorization', `Bearer ${token}`)
 
     if (body !== undefined) {
       headers.set('Content-Type', 'application/json')
@@ -91,6 +97,8 @@ export function createApiRequest(
         ...requestOptions,
         headers,
         cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
         body: body === undefined
           ? undefined
           : JSON.stringify(body),

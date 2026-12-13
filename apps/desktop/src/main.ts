@@ -39,12 +39,16 @@ async function serveAsset(path: string) {
 }
 
 function showStartupError() {
-  dialog.showErrorBox('StockFlow', 'Unable to load StockFlow. Check the desktop configuration and installation.')
+  dialog.showErrorBox('StockFlow', 'No se pudo abrir StockFlow. Revisa la instalación y la configuración de la aplicación.')
   app.quit()
 }
 
 async function start() {
-  const api = createTransport(process.env.STOCKFLOW_DESKTOP_ENV)
+  const environment = process.env.STOCKFLOW_DESKTOP_ENV ?? (app.isPackaged ? 'qa' : 'local')
+  const localOrigin = !app.isPackaged && environment === 'local'
+    ? (await import('./development/loopback.js')).origin
+    : undefined
+  const api = createTransport(environment, fetch, localOrigin)
   const local = session.fromPartition('stockflow', { cache: false })
   local.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
   local.setPermissionCheckHandler(() => false)

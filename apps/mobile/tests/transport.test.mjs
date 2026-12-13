@@ -40,3 +40,25 @@ test('Android refuses absolute URLs and preserves expired sessions and connectiv
       error => error instanceof ApiError && error.status === status)
   }
 })
+
+test('only public Identity POSTs omit authorization on Android', async () => {
+  const sent = []
+  const send = createNativeFetch({
+    async request(options) {
+      sent.push(options)
+      return { status: 200, contentType: 'application/json', body: '{}' }
+    },
+  })
+  for (const path of ['/api/identity/register', '/api/identity/login']) {
+    const result = await send(path, { method: 'POST', body: '{}',
+      headers: { Authorization: 'stale', 'Content-Type': 'application/json' } })
+    assert.equal(result.status, 200)
+    assert.equal(sent.pop().authorization, undefined)
+    assert.equal((await send(path)).status, 401)
+  }
+  for (const path of ['/api/identity/me', '/api/expiration/summary', '/api/expiration/batches?limit=10&offset=0']) {
+    assert.equal((await send(path)).status, 401)
+    await send(path, { headers: { Authorization: 'Bearer test' } })
+    assert.equal(sent.pop().authorization, 'Bearer test')
+  }
+})

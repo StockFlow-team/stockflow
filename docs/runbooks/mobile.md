@@ -14,10 +14,20 @@ Run `npm ci` once after checkout. Choose the command that matches your goal.
 | --- | --- |
 | `npm run build:mobile` | Build the shared React assets and Android transport without the SDK. |
 | `npm run sync:mobile` | Build and sync the bundle to the native Android project. |
-| `npm run dev:mobile` | Sync and open Android Studio. Select a device and click Run. |
+| `npm run dev:mobile` | Sync and open Android Studio. Select the local variant for development. |
 | `npm run package:mobile` | Build, sync and run `:app:assembleDebug` for QA. |
 
-## Install and use
+## Local sign-in and testing
+
+Use the [shared client runbook](../../apps/web/README.md) for Vite, `adb reverse`,
+`:app:assembleLocal` and installation. **StockFlow Local** has the application ID
+`com.stockflow.mobile.local`. The development exception for loopback HTTP
+is confined to that variant. Sign in with a local email and password.
+
+## QA installation after STF-41
+
+Wait for the new Identity and Expiration gateway routes before distributing
+the updated UI. The QA packaging script still uses the HTTPS-only debug variant.
 
 Transfer `apps\mobile\release\StockFlow-0.1.0-qa.apk` to an Android 7.0+
 device with an updated Android System WebView. Verify the SHA-256 of your
@@ -31,8 +41,8 @@ Alternatively, with USB debugging enabled and the computer authorized, run
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r .\apps\mobile\release\StockFlow-0.1.0-qa.apk
 ```
 
-Open StockFlow and paste a current QA Access Key. The session stays in
-memory. Sign out before switching tenants or entering a renewed key.
+Open StockFlow and sign in with the account for that environment. The
+session stays in memory. Sign out before changing accounts.
 The APK bundles the UI. It requires network access for business operations.
 
 ## Backend

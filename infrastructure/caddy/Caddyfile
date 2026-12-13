@@ -9,6 +9,25 @@
         Referrer-Policy "no-referrer"
     }
 
+    handle_path /api/identity/* {
+        rewrite * /api/v1/auth{uri}
+        header Cache-Control "no-store"
+        reverse_proxy identity-management:8083
+    }
+
+    handle_path /api/expiration/* {
+        header Cache-Control "no-store"
+        route {
+            @unknown not path /batches /batches/* /summary /settings
+            respond @unknown "API endpoint not found" 404
+            @batches path /batches /batches/*
+            rewrite @batches /api/v1{uri}
+            @overview path /summary /settings
+            rewrite @overview /api/v1/expiration{uri}
+            reverse_proxy expiration-management:8084
+        }
+    }
+
     handle_path /api/catalog/* {
 
         rewrite * /api/v1{uri}
