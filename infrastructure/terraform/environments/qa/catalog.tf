@@ -78,6 +78,11 @@ module "catalog" {
   ports              = { https = 8081, grpc = 9091 }
   tags               = local.catalog_tags
 
+  load_balancer = local.inventory_enabled ? {
+    target_group_arn = aws_lb_target_group.catalog_grpc[0].arn
+    port_name        = "grpc"
+  } : null
+
   environment = {
     SPRING_PROFILES_ACTIVE = "qa"
     CATALOG_DB_HOST        = aws_db_instance.catalog[0].address
@@ -101,6 +106,7 @@ module "catalog" {
   ]
 
   depends_on = [
+    aws_lb_listener.catalog_grpc,
     terraform_data.catalog_init,
     aws_vpc_endpoint.workload,
     aws_vpc_security_group_egress_rule.catalog_https,
