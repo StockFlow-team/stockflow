@@ -57,9 +57,13 @@ function Overview({ summary }: { summary: ExpirationSummary }) {
         {filters.map(status => {
           const { color, label, count } = statuses[status]
           return (
-            <Card key={status} sx={{ p: 2 }}>
+            <Card key={status} sx={{
+              p: 2, display: 'flex', flexDirection: 'column',
+              justifyContent: 'space-between', overflowWrap: 'anywhere',
+            }}>
               <Typography variant="body2" color="text.secondary">{label}</Typography>
-              <Typography variant="h4" color={color === 'default' ? 'text.secondary' : color}>
+              <Typography variant="h4" color={color === 'default' ? 'text.secondary' : color}
+                sx={{ fontSize: { xs: '1.625rem', md: '2.125rem' } }}>
                 {formatNumber(summary[count])}
               </Typography>
             </Card>
@@ -130,7 +134,8 @@ export default function Expiration({ session, products, revision }: Props) {
         <Alert severity="info">Para registrar un lote, necesitas un producto activo en el catálogo.</Alert>
       )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-        <Autocomplete fullWidth options={products} getOptionLabel={productLabel}
+        <Autocomplete fullWidth options={products} getOptionLabel={productLabel} sx={{ minWidth: 0 }}
+          slotProps={{ listbox: { sx: { overflowWrap: 'anywhere' } } }}
           isOptionEqualToValue={(option, value) => option.id === value.id}
           value={products.find(product => product.id === productId) ?? null}
           onChange={(_, product) => { setProductId(product?.id ?? ''); setOffset(0) }}
@@ -150,7 +155,7 @@ export default function Expiration({ session, products, revision }: Props) {
             {page.data.slice(0, pageSize).map(batch => (
               <Card key={batch.id} component="article" sx={{ p: 2, display: 'grid', gap: 1.5,
                 alignItems: 'center', gridTemplateColumns: {
-                  xs: 'minmax(0, 1fr) auto', md: 'minmax(0, 1fr) auto 140px auto',
+                  xs: 'minmax(0, 1fr) auto', md: 'minmax(0, 1fr) auto auto auto',
                 } }}>
                 <Box sx={{ overflowWrap: 'anywhere' }}>
                   <Typography sx={{ fontWeight: 700 }}>{batch.batchCode}</Typography>
@@ -209,9 +214,9 @@ function Threshold({ session, days, onSaved }: {
     <Stack spacing={1}>
       <Stack component="form" onInvalid={localizeValidation} direction="row" spacing={1} onSubmit={save} sx={{ alignItems: 'center' }}>
         <TextField label="Días de aviso" type="number" required disabled={busy} value={value}
-          sx={{ maxWidth: 180 }} onChange={event => setValue(event.target.value)}
+          sx={{ minWidth: 0, flex: 1, maxWidth: 180 }} onChange={event => setValue(event.target.value)}
           slotProps={{ htmlInput: { min: 1, max: 365, step: 1, inputMode: 'numeric' } }} />
-        <Button type="submit" disabled={busy || Number(value) === days}>Guardar plazo</Button>
+        <Button type="submit" sx={{ flexShrink: 0 }} disabled={busy || Number(value) === days}>Guardar plazo</Button>
       </Stack>
       {error && <Alert severity="error">{error}</Alert>}
     </Stack>
@@ -306,6 +311,7 @@ function BatchForm({ session, active, batch, productName, onCancel, onSaved }:
               </Box>
             ) : (
               <Autocomplete options={active} getOptionLabel={productLabel} disabled={busy}
+                slotProps={{ listbox: { sx: { overflowWrap: 'anywhere' } } }}
                 isOptionEqualToValue={(option, value) => option.id === value.id}
                 value={product} onChange={(_, value) => setProduct(value)}
                 renderInput={params => <TextField {...params} label="Producto" required />} />
@@ -333,7 +339,7 @@ function BatchForm({ session, active, batch, productName, onCancel, onSaved }:
             )}
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ flexWrap: 'wrap', px: 2, pb: 2 }}>
+        <DialogActions disableSpacing sx={{ flexWrap: 'wrap', gap: 1, px: 2, pb: 2 }}>
           <Button disabled={busy} onClick={onCancel}>{mode === 'details' ? 'Listo' : 'Cancelar'}</Button>
           {mode === 'details' && editable && (
             <>

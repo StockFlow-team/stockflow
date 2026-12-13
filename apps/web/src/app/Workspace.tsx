@@ -386,7 +386,9 @@ export default function Workspace({
         display: 'flex',
         flexDirection: { xs: 'column', md: 'row' },
         '& .MuiButton-root': { minHeight: { xs: 48, md: 'auto' } },
-        '& .MuiTableCell-root': { px: { xs: 1, md: 2 } },
+        '& .MuiTable-root': { minWidth: 480 },
+        '& .MuiTableCell-root': { px: { xs: 1, md: 2 }, overflowWrap: 'anywhere' },
+        '& .MuiTableCell-head': { whiteSpace: 'nowrap' },
         '& .MuiTableContainer-root': { maxWidth: '100%', overflowX: 'auto' },
       }}
     >
@@ -396,13 +398,23 @@ export default function Workspace({
           width: { xs: '100%', md: 245 },
           flexShrink: 0,
           bgcolor: '#14243B',
+          '& .MuiButton-root': {
+            minHeight: { xs: 48, md: 40 },
+            justifyContent: 'flex-start',
+            textAlign: 'left',
+            lineHeight: 1.4,
+            color: 'white',
+          },
+          '& .MuiButton-startIcon': {
+            flexShrink: 0, width: 22, justifyContent: 'center', mr: 1.25,
+          },
           color: 'white',
           p: { xs: 1.5, md: 2 },
         }}
       >
         <Box sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr auto', md: '1fr' },
+          gridTemplateColumns: { xs: 'minmax(0, 1fr) auto', md: 'minmax(0, 1fr)' },
           alignItems: 'center',
           rowGap: { xs: 1, md: 3 },
         }}>
@@ -452,15 +464,13 @@ export default function Workspace({
                   startIcon={<Icon />}
                   onClick={() => setPage(item.page)}
                   sx={{
-                    justifyContent: 'flex-start',
-                    color: 'white',
                     bgcolor:
                       page === item.page
                         ? '#254774'
                         : 'transparent',
                   }}
                 >
-                  {pageLabels[item.page]}
+                  {item.page === 'Stock Movements' ? 'Movimientos' : pageLabels[item.page]}
                 </Button>
               )
             })}
@@ -472,8 +482,6 @@ export default function Workspace({
             sx={{
               gridRow: { xs: 1, md: 'auto' },
               gridColumn: { xs: 2, md: 'auto' },
-              justifyContent: 'flex-start',
-              color: 'white',
             }}
           >
             Cerrar sesión
@@ -495,10 +503,14 @@ export default function Workspace({
             sx={{
               justifyContent: 'space-between',
               alignItems: 'center',
+              gap: 1.5,
             }}
           >
-            <Box>
-              <Typography variant="h4" sx={{ fontSize: { xs: 23, md: '2.125rem' } }}>
+            <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              <Typography variant="h4" sx={{
+                fontSize: { xs: '1.4375rem', sm: '1.75rem', md: '2.125rem' },
+                textWrap: 'balance',
+              }}>
                 {pageLabels[page]}
               </Typography>
 
@@ -510,6 +522,7 @@ export default function Workspace({
             <Button
               variant="outlined"
               disabled={busy}
+              sx={{ flexShrink: 0 }}
               onClick={() => void refresh()}
             >
               Actualizar
@@ -558,12 +571,15 @@ export default function Workspace({
                   ['Movimientos registrados', formatNumber(data.movements.length)],
                 ].map(([label, value]) => (
                   <Card key={label}>
-                    <CardContent>
+                    <CardContent sx={{
+                      height: '100%', display: 'flex', flexDirection: 'column',
+                      justifyContent: 'space-between', overflowWrap: 'anywhere',
+                    }}>
                       <Typography color="text.secondary">
                         {label}
                       </Typography>
 
-                      <Typography variant="h4" color="primary">
+                      <Typography variant="h4" color="primary" sx={{ fontSize: { xs: '1.625rem', sm: '2.125rem' } }}>
                         {value}
                       </Typography>
                     </CardContent>
@@ -571,7 +587,7 @@ export default function Workspace({
                 ))}
               </Box>
 
-              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                 {editCatalog && <Button
                   variant="contained"
                   onClick={() => {
@@ -674,7 +690,7 @@ export default function Workspace({
                         }
                       />
 
-                      <Stack direction="row" spacing={2}>
+                      <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
                         <Button
                           type="submit"
                           variant="contained"
@@ -776,7 +792,8 @@ export default function Workspace({
                         {data.products
                           .filter((item) => item.active !== false)
                           .map((item) => (
-                            <MenuItem key={item.id} value={item.id}>
+                            <MenuItem key={item.id} value={item.id}
+                              sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                               {item.name} — {item.sku}
                             </MenuItem>
                           ))}
