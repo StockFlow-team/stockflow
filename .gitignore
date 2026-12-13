@@ -64,9 +64,18 @@ backend.hcl
 # Terraform local plan artifacts
 tfplan
 *.plan
+*.tfplan.*
+*.plan.json
+tfplan.json
+*.tflock
+backend.hcl.*
+*.tfvars.*
+.terraformrc
+terraform.rc
 
 # Terraform versioned files
 !backend.hcl.example
+!*.tfvars.example
 !.terraform.lock.hcl
 
 

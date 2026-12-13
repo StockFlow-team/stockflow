@@ -472,3 +472,78 @@ event-driven distributed architecture.
 ---
 
 **StockFlow — Distributed Multi-Tenant Inventory Management Platform**
+
+
+## Monorepo Development
+
+StockFlow uses npm Workspaces and Turborepo to manage
+frontend applications and shared packages.
+
+Backend microservices retain independent Gradle
+Wrapper configurations.
+
+### Frontend Prerequisites
+
+- Node.js 24
+- npm 11.12.1 recommended
+
+### Install Dependencies
+
+Execute from the repository root:
+
+```bash
+npm ci
+```
+
+### Development Commands
+
+| Command | Description |
+|---|---|
+| npm run dev -- --filter=web | Start the web development server |
+| npm run lint | Execute frontend lint tasks |
+| npm run test | Execute frontend unit tests |
+| npm run build | Build frontend workspaces |
+| npm run build -- --force | Build without restoring cached results |
+
+### Shared Packages
+
+| Package | Description |
+|---|---|
+| @stockflow/types | Shared frontend data contracts |
+| @stockflow/api-client | Shared HTTP client and business API operations |
+| @stockflow/ui | Shared Material UI theme |
+
+Desktop and Mobile applications are planned consumers
+of these shared packages.
+
+### Engineering Documentation
+
+- [Engineering Standards](docs/standards/engineering-standards.md)
+- [ADR-001: Monorepo Orchestration](docs/adr/ADR-001-monorepo-orchestration.md)
+
+### Microservices Architecture and Resilience
+
+- [Microservices Architecture and Resilience](docs/architecture/microservices-resilience.md)
+- [ADR-002: Synchronous Communication Resilience](docs/adr/ADR-002-synchronous-communication-resilience.md)
+- [Resilience Validation Runbook](docs/runbooks/resilience-validation.md)
+
+### CI/CD and Release Governance
+
+- [CI/CD Pipeline Architecture](docs/architecture/cicd-pipeline.md)
+- [ADR-003: CI Artifact Reuse](docs/adr/ADR-003-ci-artifact-reuse.md)
+- [Release Governance](docs/governance/release-governance.md)
+- [Pipeline Validation Runbook](docs/runbooks/pipeline-validation.md)
+
+### Container Artifact Management
+
+- [Container Artifact Management](docs/architecture/container-artifact-management.md)
+- [ADR-004: Immutable Container Artifacts](docs/adr/ADR-004-immutable-container-artifacts.md)
+- [Container Release Policy](docs/governance/container-release-policy.md)
+- [ECR Publishing Runbook](docs/runbooks/ecr-publishing.md)
+
+### Terraform Infrastructure
+
+- [Terraform Infrastructure](docs/architecture/terraform-infrastructure.md)
+- [ADR-005: Terraform Ownership and Remote State](docs/adr/ADR-005-terraform-modular-infrastructure.md)
+- [Infrastructure Change Policy](docs/governance/infrastructure-change-policy.md)
+- [Terraform Operations](docs/runbooks/terraform-operations.md)

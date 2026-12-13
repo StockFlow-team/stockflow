@@ -7,7 +7,6 @@ on:
       - develop
       - qa
       - main
-      - 'feature/**'
 
   pull_request:
     branches:
@@ -43,6 +42,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Configure Java 21
         uses: actions/setup-java@v5
@@ -51,15 +52,44 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Execute Gradle tests
+      - name: Execute Gradle tests and package application
         working-directory: services/${{ matrix.service }}
-        run: bash ./gradlew clean test --no-daemon
+        run: bash ./gradlew clean test bootJar --no-daemon
 
       - name: Verify test results exist
         working-directory: services/${{ matrix.service }}
         run: |
           find build/test-results/test \
             -name 'TEST-*.xml' -print -quit | grep -q .
+
+      - name: Prepare backend artifact
+        shell: bash
+        run: |
+          SERVICE="${{ matrix.service }}"
+          OUTPUT="$RUNNER_TEMP/stockflow-artifacts/$SERVICE"
+          JAR="services/$SERVICE/build/libs/$SERVICE.jar"
+
+          test -s "$JAR"
+
+          mkdir -p "$OUTPUT"
+
+          cp "$JAR" "$OUTPUT/$SERVICE.jar"
+
+          cd "$OUTPUT"
+
+          sha256sum "$SERVICE.jar" > SHA256SUMS
+
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" \
+            > build-source.txt
+
+      - name: Upload backend artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-${{ matrix.service }}-build
+          path: ${{ runner.temp }}/stockflow-artifacts/${{ matrix.service }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
       - name: Upload test evidence
         if: always()
@@ -79,32 +109,53 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
-    defaults:
-      run:
-        working-directory: apps/web
-
     steps:
       - name: Checkout source
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Configure Node.js
         uses: actions/setup-node@v5
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: package-lock.json
 
-      - name: Install dependencies
+      - name: Install workspace dependencies
         run: npm ci
 
-      - name: Execute ESLint
+      - name: Execute frontend lint
         run: npm run lint
 
-      - name: Compile production application
+      - name: Execute frontend unit tests
+        run: npm run test
+
+      - name: Build frontend workspaces
         run: npm run build
 
       - name: Verify frontend artifacts
-        run: test -f dist/index.html
+        run: test -f apps/web/dist/index.html
+
+      - name: Prepare frontend integrity metadata
+        shell: bash
+        run: |
+          OUTPUT="$RUNNER_TEMP/stockflow-web-integrity"
+
+          mkdir -p "$OUTPUT"
+
+          (
+            cd apps/web/dist
+
+            find . -type f -print0 \
+              | LC_ALL=C sort -z \
+              | xargs -0 sha256sum
+          ) > "$OUTPUT/SHA256SUMS"
+
+          test -s "$OUTPUT/SHA256SUMS"
+
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" \
+            > "$OUTPUT/build-source.txt"
 
       - name: Upload frontend build
         uses: actions/upload-artifact@v6
@@ -114,9 +165,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload frontend integrity metadata
+        uses: actions/upload-artifact@v6
+        with:
+          name: stockflow-web-integrity
+          path: ${{ runner.temp }}/stockflow-web-integrity/
+          if-no-files-found: error
+          retention-days: 14
+
 
   runtime:
     name: Runtime - Functional, E2E and Load
+
+    needs:
+      - backend
+      - frontend
 
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -124,32 +187,132 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Configure Node.js
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/quality/package-lock.json
+
+      - name: Install Playwright npm dependencies
+        working-directory: tests/quality
+        run: npm ci
+
+      - name: Install Chromium headless shell and dependencies
+        working-directory: tests/quality
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Configure Grafana k6
+        uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: '1.0.0'
+
+
+
+      - name: Download frontend artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: stockflow-web-build
+          path: apps/web/dist/
+
+      - name: Download frontend integrity metadata
+        uses: actions/download-artifact@v7
+        with:
+          name: stockflow-web-integrity
+          path: ${{ runner.temp }}/stockflow-web-integrity/
+
+      - name: Download backend artifacts
+        uses: actions/download-artifact@v7
+        with:
+          pattern: backend-*-build
+          path: ${{ runner.temp }}/stockflow-artifacts/
+          merge-multiple: false
+
+      - name: Verify downloaded artifacts
+        shell: bash
+        run: |
+          WEB_METADATA="$RUNNER_TEMP/stockflow-web-integrity"
+
+          printf '%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" \
+            > "$RUNNER_TEMP/expected-build-source.txt"
+
+          diff -u \
+            "$RUNNER_TEMP/expected-build-source.txt" \
+            "$WEB_METADATA/build-source.txt"
+
+          (
+            cd apps/web/dist
+
+            sha256sum --check "$WEB_METADATA/SHA256SUMS"
+
+            test -s index.html
+          )
+
+          for SERVICE in product-catalog inventory-management; do
+
+            ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
+
+            (
+              cd "$ARTIFACT"
+
+              diff -u \
+                "$RUNNER_TEMP/expected-build-source.txt" \
+                build-source.txt
+
+              sha256sum --check SHA256SUMS
+
+              test -s "$SERVICE.jar"
+            )
+
+          done
+
+          echo "All downloaded artifacts verified."
+
+      - name: Package backend container images
+        shell: bash
+        run: |
+          for SERVICE in product-catalog inventory-management; do
+
+            ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
+
+            docker buildx build --load \
+              -f "$GITHUB_WORKSPACE/infrastructure/docker/Dockerfile.ci" \
+              --target "$SERVICE" \
+              --build-arg "JAR_FILE=$SERVICE.jar" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              -t "stockflow/$SERVICE:0.1.0-local" \
+              "$ARTIFACT"
+
+          done
+
+      - name: Verify packaged container artifacts
+        shell: bash
+        run: |
+          for SERVICE in product-catalog inventory-management; do
+
+            ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
+
+            EXPECTED=$(sha256sum "$ARTIFACT/$SERVICE.jar" \
+              | cut -d ' ' -f1)
+
+            ACTUAL=$(docker run --rm \
+              --network none \
+              --entrypoint sha256sum \
+              "stockflow/$SERVICE:0.1.0-local" \
+              /app/application.jar \
+              | cut -d ' ' -f1)
+
+            test "$EXPECTED" = "$ACTUAL"
+
+            echo "$SERVICE: packaged JAR integrity verified."
+
+          done
 
       - name: Prepare isolated test environment
         run: python3 tests/quality/prepare.py
-
-      - name: Build frontend
-        working-directory: apps/web
-        run: |
-          npm ci
-          npm run build
-
-      - name: Build Product Catalog container
-        run: |
-          docker buildx build --load \
-            -f services/product-catalog/Dockerfile \
-            -t stockflow/product-catalog:0.1.0-local .
-
-      - name: Build Inventory Management container
-        run: |
-          docker buildx build --load \
-            -f services/inventory-management/Dockerfile \
-            -t stockflow/inventory-management:0.1.0-local .
 
       - name: Start isolated application stack
         working-directory: infrastructure/docker
@@ -175,11 +338,6 @@ jobs:
           python3 tests/quality/functional.py \
             | tee "$RUNNER_TEMP/functional-report.txt"
 
-      - name: Install Playwright
-        working-directory: tests/quality
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
 
       - name: Gate 4 - Browser End-to-End
         working-directory: tests/quality
@@ -192,15 +350,119 @@ jobs:
             --reporter=line,html \
             --output="$RUNNER_TEMP/playwright-results"
 
-      - name: Configure Grafana k6
-        uses: grafana/setup-k6-action@v1
-        with:
-          k6-version: '1.0.0'
+
 
       - name: Gate 5 - Basic Performance
         env:
           K6_REPORT: ${{ runner.temp }}/k6-summary.json
         run: k6 run tests/quality/load.js
+
+      - name: Export validated container images
+        if: ${{ success() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'feature/STF-30-ecr-immutable-artifacts')) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          OUTPUT="$RUNNER_TEMP/stockflow-validated-images"
+
+          mkdir -p "$OUTPUT"
+
+          TAG="sha-${GITHUB_SHA}-run-${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
+
+          printf '%s\n' \
+            "$GITHUB_SHA" \
+            "$GITHUB_RUN_ID" \
+            "$GITHUB_RUN_ATTEMPT" \
+            "$GITHUB_EVENT_NAME" \
+            "$GITHUB_REF" \
+            "$GITHUB_REPOSITORY" \
+            > "$OUTPUT/build-source.txt"
+
+          printf 'service\timage\timageId\tplatform\n' \
+            > "$OUTPUT/images.tsv"
+
+          IMAGES=()
+
+          CONTAINERS=$(docker ps -q)
+
+          test -n "$CONTAINERS"
+
+          for SERVICE in product-catalog inventory-management; do
+
+            SOURCE="stockflow/$SERVICE:0.1.0-local"
+
+            TARGET="stockflow-ci/$SERVICE:$TAG"
+
+            IMAGE_ID=$(docker image inspect \
+              --format '{{.Id}}' "$SOURCE")
+
+            PLATFORM=$(docker image inspect \
+              --format '{{.Os}}/{{.Architecture}}' "$SOURCE")
+
+            REVISION=$(docker image inspect \
+              --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+              "$SOURCE")
+
+            test "$REVISION" = "$GITHUB_SHA"
+
+            test "$PLATFORM" = "linux/amd64"
+
+            RUNNING_MATCH=false
+
+            for CONTAINER in $CONTAINERS; do
+
+              RUNNING_IMAGE=$(docker inspect \
+                --format '{{.Image}}' "$CONTAINER")
+
+              if [ "$RUNNING_IMAGE" = "$IMAGE_ID" ]; then
+                RUNNING_MATCH=true
+                break
+              fi
+
+            done
+
+            test "$RUNNING_MATCH" = true
+
+            docker image tag "$SOURCE" "$TARGET"
+
+            printf '%s\t%s\t%s\t%s\n' \
+              "$SERVICE" \
+              "$TARGET" \
+              "$IMAGE_ID" \
+              "$PLATFORM" \
+              >> "$OUTPUT/images.tsv"
+
+            IMAGES+=("$TARGET")
+
+          done
+
+          docker image save "${IMAGES[@]}" \
+            | gzip -1 \
+            > "$OUTPUT/stockflow-images.tar.gz"
+
+          cd "$OUTPUT"
+
+          sha256sum \
+            stockflow-images.tar.gz \
+            images.tsv \
+            build-source.txt \
+            > SHA256SUMS
+
+          sha256sum --check SHA256SUMS
+
+          ls -lh
+
+          echo "Validated container images exported successfully."
+
+      - name: Upload validated container images
+        if: ${{ success() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'feature/STF-30-ecr-immutable-artifacts')) }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: stockflow-validated-images-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stockflow-validated-images/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
 
       - name: Upload functional evidence
         if: always()

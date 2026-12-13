@@ -218,3 +218,33 @@ A development task is considered complete when:
 - Changes have been reviewed and integrated.
 - No sensitive information has been committed.
 - The corresponding Jira issue is traceable to the implementation.
+
+
+## Engineering Standards
+
+All contributions must follow the StockFlow
+[Engineering Standards](docs/standards/engineering-standards.md).
+
+Frontend dependencies are managed through npm Workspaces
+using the repository root lockfile.
+
+Frontend build, lint and unit test tasks are executed
+through Turborepo.
+
+Before submitting frontend changes, contributors should run:
+
+```bash
+npm ci
+npm run lint
+npm run test
+npm run build
+```
+
+Backend services retain their independent Gradle
+build and test procedures.
+
+Generated artifacts, dependency directories, local caches
+and sensitive environment configuration must not be committed.
+
+Significant architectural decisions should be recorded
+under `docs/adr/`.
