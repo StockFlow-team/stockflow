@@ -142,6 +142,9 @@ jobs:
           test -s apps/desktop/dist/main.js
           cmp apps/web/dist/index.html apps/desktop/dist/renderer/index.html
           diff -qr apps/web/dist/assets apps/desktop/dist/renderer/assets
+          test -s apps/mobile/dist/transport.js
+          grep -Fq 'src="/transport.js"' apps/mobile/dist/index.html
+          diff -qr apps/web/dist/assets apps/mobile/dist/assets
 
       - name: Prepare frontend integrity metadata
         shell: bash
