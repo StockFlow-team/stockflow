@@ -12,6 +12,9 @@
   ],
   "scripts": {
     "build": "turbo run build",
+    "build:desktop": "turbo run build --filter=desktop",
+    "dev:desktop": "npm run build:desktop && npm run start --workspace=desktop",
+    "package:desktop": "npm run build:desktop && npm run package:win --workspace=desktop",
     "lint": "turbo run lint",
     "dev": "turbo run dev",
     "test": "turbo run test"
