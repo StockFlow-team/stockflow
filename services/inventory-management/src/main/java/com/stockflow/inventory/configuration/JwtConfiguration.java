@@ -17,21 +17,30 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 @Configuration
-@Profile("local")
-public class LocalJwtConfiguration {
+public class JwtConfiguration {
 
     @Bean
+    @Profile("local & !qa")
     public JwtDecoder localJwtDecoder(
             @Value("${stockflow.security.local-jwt-secret}")
             String secret
     ) {
-        byte[] key = secret.getBytes(StandardCharsets.UTF_8);
+        return decoder(secret.getBytes(StandardCharsets.UTF_8), "stockflow-local");
+    }
 
+    @Bean
+    @Profile("qa & !local")
+    public JwtDecoder qaJwtDecoder(@Value("${INVENTORY_QA_JWT_KEY}") String encodedKey) {
+        return decoder(Base64.getDecoder().decode(encodedKey), "stockflow-qa");
+    }
+
+    private JwtDecoder decoder(byte[] key, String realm) {
         if (key.length < 32) {
             throw new IllegalStateException(
-                    "Local JWT secret must contain at least 32 bytes"
+                    "JWT secret must contain at least 32 bytes"
             );
         }
 
@@ -43,9 +52,7 @@ public class LocalJwtConfiguration {
                 .build();
 
         OAuth2TokenValidator<Jwt> issuerValidator =
-                JwtValidators.createDefaultWithIssuer(
-                        "stockflow-local"
-                );
+                JwtValidators.createDefaultWithIssuer(realm);
 
         OAuth2TokenValidator<Jwt> claimsValidator = jwt -> {
             try {
@@ -53,7 +60,7 @@ public class LocalJwtConfiguration {
 
                 boolean validAudience =
                         jwt.getAudience() != null
-                        && jwt.getAudience().contains("stockflow-local");
+                        && jwt.getAudience().contains(realm);
 
                 boolean validSubject =
                         jwt.getSubject() != null
