@@ -1,0 +1,65 @@
+services:
+  identity-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${IDENTITY_DB_NAME:-stockflow_identity}
+      POSTGRES_USER: ${IDENTITY_DB_USER:-identity_dev}
+      POSTGRES_PASSWORD: ${IDENTITY_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:${IDENTITY_DB_PORT:-5435}:5432"
+    volumes:
+      - identity-db-data:/var/lib/postgresql/data
+    networks:
+      - identity-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  identity-management:
+    build:
+      context: ../..
+      dockerfile: services/identity-management/Dockerfile
+    image: stockflow/identity-management:0.1.0-local
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      IDENTITY_HTTP_HOST: 0.0.0.0
+      IDENTITY_HTTP_PORT: 8083
+      IDENTITY_JDBC_URL: jdbc:postgresql://identity-db:5432/${IDENTITY_DB_NAME:-stockflow_identity}
+      IDENTITY_DB_USER: ${IDENTITY_DB_USER:-identity_dev}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Required}
+      IDENTITY_TOKEN_MINUTES: ${IDENTITY_TOKEN_MINUTES:-60}
+      STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
+      TZ: ${TZ}
+    ports:
+      - "127.0.0.1:${IDENTITY_HTTP_PORT:-8083}:8083"
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    networks:
+      - identity-network
+      - application-network
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+volumes:
+  identity-db-data:
+
+networks:
+  identity-network:
+    driver: bridge
