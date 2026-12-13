@@ -9,3 +9,4 @@ export type {
 } from './api'
 
 export { createStockFlowClient } from './stockflow'
+export { createSession, type Session } from './session'
