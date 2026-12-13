@@ -1,0 +1,127 @@
+name: StockFlow Quality Gates
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  release-gate:
+    name: StockFlow Release Gate
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout release candidate
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify repository, release history and scope
+        shell: bash
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+
+          test "$SOURCE_REPO" = "$GITHUB_REPOSITORY"
+
+          case "$GITHUB_HEAD_REF" in
+            release/01-foundation-catalog)
+              cut=59e62f4ff8c982d4d97a12395fca8b509c185d13
+              ;;
+            release/02-inventory)
+              cut=7e81e7eb2f8de3b35e3c3dad4f0ffeca12942d40
+              ;;
+            release/03-aws-web-ci)
+              cut=f267352e7f99e74cf5f94f5bc8e0693217cc7722
+              ;;
+            release/04-engineering-resilience)
+              cut=c62a87c365225cd961b8badce091f252c4f653d5
+              ;;
+            release/05-artifacts-terraform)
+              cut=0d8828042a26f7325a55efbe50719a38590fdff5
+              ;;
+            release/06-ecs-microservices)
+              cut=5436ab15f9fc260c7abd6cc53c8905d06e645717
+              ;;
+            qa)
+              cut=4865b93e31ba77c0bc7bd0f1b702d754cfc3d444
+              ;;
+            *)
+              echo "Unauthorized production promotion source."
+              exit 1
+              ;;
+          esac
+
+          echo "Checking release ancestry."
+
+          git merge-base --is-ancestor "$PR_BASE" "$PR_HEAD"
+          git merge-base --is-ancestor "$cut" "$PR_HEAD"
+          git merge-base --is-ancestor "$cut" origin/qa
+
+          echo "Checking historical release content."
+
+          git diff --exit-code --name-only "$cut" HEAD -- \
+            . \
+            ':(exclude).github/workflows/quality-gates.yml'
+
+      - name: Validate local Docker Compose configuration
+        working-directory: infrastructure/docker
+        run: |
+          docker compose \
+            --env-file .env.example \
+            -f compose.yaml \
+            -f compose.catalog.yaml \
+            config --quiet
+
+      - name: Configure Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Test and package Product Catalog
+        working-directory: services/product-catalog
+        run: |
+          bash ./gradlew clean test bootJar --no-daemon
+
+          test -s build/libs/product-catalog.jar
+
+      - name: Verify Product Catalog test results
+        working-directory: services/product-catalog
+        shell: python
+        run: |
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          suites = {
+              "domain.ProductTest": 6,
+              "application.ProductServiceTest": 4,
+              "integration.ProductCatalogIntegrationTest": 4,
+          }
+
+          for name, minimum in suites.items():
+              report = Path("build/test-results/test") / (
+                  f"TEST-com.stockflow.catalog.{name}.xml"
+              )
+
+              suite = ET.parse(report).getroot()
+
+              if int(suite.attrib["tests"]) < minimum or any(
+                  int(suite.attrib[key])
+                  for key in ("skipped", "failures", "errors")
+              ):
+                  raise SystemExit(
+                      f"Incomplete or failing suite: {name}"
+                  )
+
+              print(name, suite.attrib["tests"])
