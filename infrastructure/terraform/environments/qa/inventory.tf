@@ -68,6 +68,11 @@ module "inventory" {
   tags               = local.inventory_tags
   secret_refs        = local.inventory_secret_refs
 
+  load_balancer = var.web_enabled ? {
+    target_group_arn = aws_lb_target_group.web_api["inventory"].arn
+    port_name        = "https"
+  } : null
+
   environment = {
     SPRING_PROFILES_ACTIVE    = "qa"
     INVENTORY_DB_HOST         = aws_db_instance.inventory[0].address
@@ -84,6 +89,7 @@ module "inventory" {
   ]
 
   depends_on = [
+    aws_lb_listener_rule.web_api,
     terraform_data.inventory_init,
     aws_route53_record.catalog_grpc,
     module.catalog
