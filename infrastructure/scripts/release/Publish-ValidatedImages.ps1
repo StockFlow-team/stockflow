@@ -7,6 +7,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ArchivePath,
 
+    [ValidateSet("Core", "Identity", "Expiration")]
+    [string]$ImageSet = "Core",
+
     [switch]$Publish,
 
     [string]$ExpectedCommit = "",
@@ -23,10 +26,14 @@ $AwsProfile = "stockflow-qa"
 $Region = "us-east-1"
 $ExpectedAccount = "020096734544"
 
-$Services = @(
-    "product-catalog",
-    "inventory-management"
-)
+$Extended = $ImageSet -ne "Core"
+$Component = $ImageSet.ToLowerInvariant()
+$Services = @("product-catalog", "inventory-management")
+$Payload = "stockflow-images.tar.gz"
+if ($Extended) {
+    $Services = @("$Component-management")
+    $Payload = "$Component-management.tar.gz"
+}
 
 function Invoke-CheckedCommand {
 
@@ -142,7 +149,7 @@ if (-not ($IsDevelopPush -or $IsValidationPr)) {
     throw "Unauthorized workflow source."
 }
 
-if ($Publish) {
+if ($Publish -or $Extended) {
 
     if (-not $IsDevelopPush) {
         throw "Publishing requires a successful develop push."
@@ -172,6 +179,10 @@ $RequiredJobs = @(
     "StockFlow Release Gate"
 )
 
+if ($Extended) {
+    $RequiredJobs += @("Backend - identity-management", "Backend - expiration-management")
+}
+
 foreach ($Name in $RequiredJobs) {
 
     $MatchesFound = @(
@@ -194,10 +205,16 @@ $Runtime = $Jobs.jobs |
         $_.name -eq "Runtime - Functional, E2E and Load"
     }
 
-foreach ($StepName in @(
-    "Export validated container images",
-    "Upload validated container images"
-)) {
+$Steps = @("Export validated container images", "Upload validated container images")
+if ($Extended) {
+    $Steps += @(
+        "Verify Identity tokens and tenant isolation",
+        "Verify expiration, product validation and inventory independence",
+        "Upload validated Identity image", "Upload validated Expiration image"
+    )
+}
+
+foreach ($StepName in $Steps) {
 
     $Step = @(
         $Runtime.steps |
@@ -215,6 +232,7 @@ foreach ($StepName in @(
 Write-Host "`n=== ARCHIVE INTEGRITY ==="
 
 $ArtifactName = "stockflow-validated-images-$Attempt"
+if ($Extended) { $ArtifactName = "stockflow-$Component-image-$Attempt" }
 
 $ArtifactList = Invoke-JsonCommand `
     -Program "gh" `
@@ -273,7 +291,7 @@ try {
     $ChecksumFile = Join-Path $WorkDirectory "SHA256SUMS"
 
     $ExpectedFiles = @(
-        "stockflow-images.tar.gz",
+        $Payload,
         "images.tsv",
         "build-source.txt"
     )
@@ -399,7 +417,7 @@ try {
             "image",
             "load",
             "--input",
-            (Join-Path $WorkDirectory "stockflow-images.tar.gz")
+            (Join-Path $WorkDirectory $Payload)
         )
 
     foreach ($Row in $Rows) {
@@ -459,6 +477,12 @@ try {
                 "IMMUTABLE"
         ) {
             throw "Repository tags are not immutable."
+        }
+
+        if ($Extended -and ($Repo.repositories.Count -ne 1 -or
+            $Repo.repositories[0].repositoryName -cne "stockflow/$Service" -or
+            $Repo.repositories[0].imageScanningConfiguration.scanOnPush -ne $true)) {
+            throw "Expected a private QA repository with scan on push."
         }
 
         if (
@@ -536,9 +560,10 @@ try {
                     $Row.image, $Target
                 )
 
-            Invoke-CheckedCommand `
-                -Program "docker" `
-                -Arguments @("push", $Target)
+            # The new services pin the tagged executable, never a multi-platform index.
+            $PushArgs = @("push", $Target)
+            if ($Extended) { $PushArgs = @("image", "push", "--platform", "linux/amd64", $Target) }
+            Invoke-CheckedCommand -Program "docker" -Arguments $PushArgs
 
         } elseif ($ExistingTag.Count -eq 1) {
 
@@ -566,6 +591,19 @@ try {
 
         if ($Digest -notmatch '^sha256:[0-9a-f]{64}$') {
             throw "Invalid registry digest."
+        }
+
+        if ($Extended) {
+            $Batch = Invoke-JsonCommand -Program "aws" -Arguments @(
+                "ecr", "batch-get-image", "--repository-name", $EcrRepository,
+                "--image-ids", "imageDigest=$Digest", "--profile", $AwsProfile,
+                "--region", $Region, "--output", "json", "--no-cli-pager"
+            )
+            if ($Batch.failures.Count -or $Batch.images.Count -ne 1 -or
+                $Batch.images[0].imageId.imageDigest -cne $Digest -or
+                ($Batch.images[0].imageManifest | ConvertFrom-Json).config.digest -cne $Row.imageId) {
+                throw "Expected the validated single-platform executable manifest."
+            }
         }
 
         $DigestReference = "$Uri@$Digest"
@@ -640,6 +678,8 @@ try {
 
         $ManifestName = "release-{0}-a{1}.json" -f `
             $RunId, $Attempt
+
+        if ($Extended) { $ManifestName = "release-$Component-$RunId-a$Attempt.json" }
 
         $ManifestPath = Join-Path `
             $ManifestDirectory `
