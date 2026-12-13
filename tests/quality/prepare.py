@@ -33,6 +33,8 @@ config = {
     "INVENTORY_HTTP_PORT": "8082",
     "IDENTITY_DB_USER": "identity_ci",
     "IDENTITY_DB_PASSWORD": secrets.token_hex(24),
+    "EXPIRATION_DB_USER": "expiration_ci",
+    "EXPIRATION_DB_PASSWORD": secrets.token_hex(24),
     "STOCKFLOW_LOCAL_JWT_SECRET": secret,
     "N8N_PORT": "5678",
     "N8N_ENCRYPTION_KEY": secrets.token_hex(32),
