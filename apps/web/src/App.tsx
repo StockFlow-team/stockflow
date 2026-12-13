@@ -133,6 +133,7 @@ export default function App() {
                   <TextField
                     label="Access Key"
                     type="password"
+                    slotProps={{ htmlInput: { autoCapitalize: 'none', spellCheck: false } }}
                     value={token}
                     autoComplete="off"
                     required

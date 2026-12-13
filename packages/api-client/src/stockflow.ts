@@ -74,8 +74,8 @@ function isMovement(
   )
 }
 
-export function createStockFlowClient(baseUrl = '') {
-  const apiRequest = createApiRequest(baseUrl)
+export function createStockFlowClient(baseUrl = '', fetcher?: typeof fetch) {
+  const apiRequest = createApiRequest(baseUrl, fetcher)
 
   async function listProducts(
     token: string,
