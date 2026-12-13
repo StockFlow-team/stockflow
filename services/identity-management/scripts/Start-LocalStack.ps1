@@ -1,6 +1,6 @@
-# Start an isolated three-service stack alongside the standard development project.
+# Start the isolated development stack, optionally including Expiration.
 [CmdletBinding()]
-param()
+param([switch]$WithExpiration)
 
 $ErrorActionPreference = 'Stop'
 $dockerDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\infrastructure\docker')).Path
@@ -50,11 +50,22 @@ $compose = @(
     '-f', 'compose.inventory.yaml', '-f', 'compose.identity.yaml'
 )
 
+$services = @('product-catalog', 'inventory-management', 'identity-management')
+if ($WithExpiration) {
+    # Preserve all existing credentials when upgrading the STF-38 stack.
+    if (-not (Select-String -LiteralPath $localFile -Pattern '^EXPIRATION_DB_PASSWORD=' -Quiet)) {
+        $entry = "`nEXPIRATION_DB_PASSWORD=$(New-DevelopmentSecret)`n"
+        [IO.File]::AppendAllText($localFile, $entry, [Text.UTF8Encoding]::new($false))
+    }
+    $compose += @('-f', 'compose.expiration.yaml')
+    $services += 'expiration-management'
+}
+
 # Shell variables have higher precedence than --env-file in Docker Compose.
 $previous = @{}
 Push-Location $dockerDir
 try {
-    foreach ($line in Get-Content -LiteralPath $localFile) {
+    foreach ($line in Get-Content -LiteralPath (Join-Path $dockerDir '.env.example')) {
         if ($line -match '^([A-Z0-9_]+)=') {
             $name = $Matches[1]
             $previous[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -63,7 +74,7 @@ try {
     }
     docker @compose config --quiet
     if ($LASTEXITCODE) { throw 'Invalid local Compose configuration.' }
-    docker @compose up -d --wait --wait-timeout 240 product-catalog inventory-management identity-management
+    docker @compose up -d --wait --wait-timeout 240 @services
     if ($LASTEXITCODE) { throw 'Local stack did not become healthy.' }
     docker @compose ps
     if ($LASTEXITCODE) { throw 'Unable to list the local stack.' }

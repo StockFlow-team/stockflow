@@ -73,7 +73,7 @@ class IdentityIntegrationTest {
         var jwt = decoder.decode(token);
         assertThat(jwt.getSubject()).isEqualTo(profile.path("userId").asText());
         assertThat(jwt.getClaimAsString("tenant_id")).isEqualTo(profile.path("tenantId").asText());
-        assertThat(jwt.getClaimAsString("scope")).isEqualTo("catalog.read catalog.write inventory.read inventory.write");
+        assertThat(jwt.getClaimAsString("scope")).isEqualTo("catalog.read catalog.write inventory.read inventory.write expiration.read expiration.write");
         assertThat(jwt.getClaimAsString("iss")).isEqualTo("stockflow-local");
         assertThat(jwt.getAudience()).containsExactly("stockflow-local");
         assertThat(jwt.getHeaders().get("alg")).isEqualTo("HS256");
@@ -85,7 +85,7 @@ class IdentityIntegrationTest {
         UUID user = UUID.fromString(jwt.getSubject());
         jdbc.sql("UPDATE tenant_memberships SET role = 'VIEWER' WHERE user_id = ?").param(user).update();
         var viewer = decoder.decode(submit("login", credentials, 200).path("accessToken").asText());
-        assertThat(viewer.getClaimAsString("scope")).isEqualTo("catalog.read inventory.read");
+        assertThat(viewer.getClaimAsString("scope")).isEqualTo("catalog.read inventory.read expiration.read");
 
         jdbc.sql("UPDATE users SET status = 'DISABLED' WHERE id = ?").param(user).update();
         submit("login", credentials, 401);
