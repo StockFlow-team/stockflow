@@ -1,8 +1,12 @@
 
 import { test, expect } from '@playwright/test'
 
+if (process.env.STOCKFLOW_BROWSER === 'chrome') test.use({ channel: 'chrome' })
+
 const baseUrl = process.env.STOCKFLOW_BASE_URL!
-const token = process.env.CI_ACCESS_TOKEN!
+if (!/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(baseUrl)) {
+  throw new Error('The browser workflow requires a local StockFlow stack.')
+}
 
 test('Complete StockFlow inventory workflow', async ({ page }) => {
   test.setTimeout(90_000)
@@ -12,34 +16,51 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
 
   await page.goto(baseUrl)
 
-  // Authorized access
-  await expect(page.getByText('StockFlow', { exact: true }))
-    .toBeVisible()
+  const email = `stf40-${crypto.randomUUID()}@example.com`
+  const password = crypto.randomUUID()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  // Keep generated secrets out of Playwright action titles and HTML reports.
+  async function enterPassword() {
+    await page.locator('input[type=password]').evaluateAll((inputs, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+      for (const field of inputs) {
+        setter.call(field, value)
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    }, password)
+  }
 
-  await page.getByLabel(/Access Key|Access Token/).fill(token)
+  async function signIn() {
+    await page.getByLabel(/^Correo electrónico/).fill(email)
+    await enterPassword()
+    const me = page.waitForResponse(response => response.url().endsWith('/api/identity/me'))
+    await button('Iniciar sesión').click()
+    expect((await me).status()).toBe(200)
+    await expect(page.getByRole('heading', { name: 'Panel principal', exact: true })).toBeVisible()
+  }
 
-  await page.getByRole('button', {
-    name: /^(Sign in|Access StockFlow)$/,
-  }).click()
-
-  await expect(page.getByRole('heading', {
-    name: 'Dashboard',
-    exact: true,
-  })).toBeVisible()
+  await expect(page.getByText('StockFlow', { exact: true })).toBeVisible()
+  await button('Crear una cuenta').click()
+  await page.getByLabel(/^Nombre para mostrar/).fill('StockFlow Test')
+  await page.getByLabel(/^Correo electrónico/).fill(email)
+  await enterPassword()
+  await button('Crear cuenta').click()
+  await expect(page.getByText(/Cuenta creada/)).toBeVisible()
+  await signIn()
 
   // Product registration
   await page.getByRole('button', {
-    name: 'Products',
+    name: 'Productos',
     exact: true,
   }).click()
 
   await page.getByLabel('SKU').fill(sku)
-  await page.getByLabel('Product Name').fill(product)
-  await page.getByLabel('Category').fill('Beverages')
-  await page.getByLabel('Description').fill('E2E validation')
+  await page.getByLabel('Nombre del producto').fill(product)
+  await page.getByLabel('Categoría').fill('Beverages')
+  await page.getByLabel('Descripción').fill('E2E validation')
 
   await page.getByRole('button', {
-    name: 'Create Product',
+    name: 'Crear producto',
   }).click()
 
   await expect(page.getByRole('row').filter({
@@ -48,32 +69,32 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
 
   // Stock entry
   await page.getByRole('button', {
-    name: 'Stock Movements',
+    name: 'Movimientos de inventario',
     exact: true,
   }).click()
 
   await page.getByRole('combobox', {
-    name: /^Product/,
+    name: /^Producto/,
   }).click()
 
   await page.getByRole('option', {
     name: new RegExp(sku),
   }).click()
 
-  await page.getByLabel('Quantity').fill('20')
+  await page.getByLabel('Cantidad').fill('20')
 
   await page.getByRole('button', {
-    name: 'Register Movement',
+    name: 'Registrar movimiento',
   }).click()
 
   await expect(page.getByText(
-    'Stock movement registered.',
+    'Movimiento de inventario registrado.',
     { exact: true },
   )).toBeVisible()
 
   // Verify entry
   await page.getByRole('button', {
-    name: 'Inventory',
+    name: 'Inventario',
     exact: true,
   }).click()
 
@@ -88,32 +109,32 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
 
   // Stock withdrawal
   await page.getByRole('button', {
-    name: 'Stock Movements',
+    name: 'Movimientos de inventario',
     exact: true,
   }).click()
 
   await page.getByRole('combobox', {
-    name: /Movement Type/,
+    name: /Tipo de movimiento/,
   }).click()
 
   await page.getByRole('option', {
-    name: 'Stock Withdrawal (OUT)',
+    name: 'Salida',
   }).click()
 
-  await page.getByLabel('Quantity').fill('15')
+  await page.getByLabel('Cantidad').fill('15')
 
   await page.getByRole('button', {
-    name: 'Register Movement',
+    name: 'Registrar movimiento',
   }).click()
 
   await expect(page.getByText(
-    'Stock movement registered.',
+    'Movimiento de inventario registrado.',
     { exact: true },
   )).toBeVisible()
 
   // Verify final balance
   await page.getByRole('button', {
-    name: 'Inventory',
+    name: 'Inventario',
     exact: true,
   }).click()
 
@@ -122,13 +143,13 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
     exact: true,
   })).toBeVisible()
 
-  await expect(row.getByText('Low Stock', {
+  await expect(row.getByText('Stock bajo', {
     exact: true,
   })).toBeVisible()
 
   // Verify low-stock view
   await page.getByRole('button', {
-    name: 'Low Stock',
+    name: 'Stock bajo',
     exact: true,
   }).click()
 
@@ -136,13 +157,43 @@ test('Complete StockFlow inventory workflow', async ({ page }) => {
     hasText: sku,
   })).toBeVisible()
 
+  // Exercise the inclusive warning window using the service's reference date.
+  const summary = page.waitForResponse(response => response.url().endsWith('/api/expiration/summary'))
+  await button('Caducidades').click()
+  const { asOf, warningDays } = await (await summary).json()
+  expect(warningDays).toBe(7)
+  const date = new Date(asOf + 'T00:00:00Z')
+  date.setUTCDate(date.getUTCDate() + 8)
+  const code = `LOT-${sku}`
+  await button('Nuevo lote').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('combobox').fill(sku)
+  await page.getByRole('option', { name: new RegExp(sku) }).click()
+  await dialog.getByLabel(/^Código de lote/).fill(code)
+  await dialog.getByLabel(/^Fecha de caducidad/).fill(date.toISOString().slice(0, 10))
+  await button('Registrar lote').click()
+  const batch = page.getByRole('article').filter({ hasText: code })
+  await expect(batch.getByText('Vigente', { exact: true })).toBeVisible()
+  await page.getByLabel(/^Días de aviso/).fill('8')
+  await button('Guardar plazo').click()
+  await expect(batch.getByText('Próximo a caducar')).toBeVisible()
+  await expect(page.getByText(/Aviso con 8 días de anticipación/)).toBeVisible()
+
   // Session termination
   await page.getByRole('button', {
-    name: 'Sign out',
+    name: 'Cerrar sesión',
     exact: true,
   }).click()
 
-  await expect(page.getByLabel(
-    /Access Key|Access Token/,
-  )).toBeVisible()
+  await expect(page.getByLabel(/^Correo electrónico/)).toBeVisible()
+  await expect(batch).toHaveCount(0)
+  await signIn()
+  await button('Inventario').click()
+  await expect(row.getByRole('cell', { name: '5', exact: true })).toBeVisible()
+  await button('Caducidades').click()
+  await expect(batch.getByText('Próximo a caducar')).toBeVisible()
+  await batch.getByText('Detalles').click()
+  await expect(dialog.getByText(code)).toBeVisible()
+  await button('Listo').click()
+  await button('Cerrar sesión').click()
 })
