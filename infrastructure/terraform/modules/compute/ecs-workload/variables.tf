@@ -43,6 +43,15 @@ variable "ports" {
   type        = map(number)
 }
 
+variable "load_balancer" {
+  description = "Optional private target group managed by ECS for a named container port."
+  type = object({
+    target_group_arn = string
+    port_name        = string
+  })
+  default = null
+}
+
 variable "tags" {
   description = "Workload ownership."
   type        = map(string)
