@@ -82,13 +82,13 @@ function Confirm-ImageIdentity {
 
     param(
         [string]$Image,
-        [string]$ExpectedId,
+        [string[]]$ExpectedId,
         [string]$SourceCommit
     )
 
     $Info = Get-ImageInformation $Image
 
-    if ($Info.Id -ne $ExpectedId) {
+    if ($ExpectedId -cnotcontains $Info.Id) {
         throw "Unexpected image ID: $Image"
     }
 
@@ -107,6 +107,77 @@ function Confirm-ImageIdentity {
     }
 
     return $Info
+}
+
+function Get-ExecutableIdentity {
+
+    param([string]$Archive, $Row, [string]$SourceCommit)
+
+    # docker save records the tagged descriptor in index.json. Its blob may
+    # itself be an index containing the executable and a provenance attestation.
+    $Directory = Join-Path (Split-Path -Parent $Archive) "oci"
+    New-Item -ItemType Directory -Path $Directory | Out-Null
+    Invoke-CheckedCommand -Program "tar" -Arguments @(
+        "-xf", $Archive, "-C", $Directory, "index.json", "blobs/sha256"
+    )
+
+    function Get-VerifiedBlobPath($Descriptor) {
+        if ($Descriptor.digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
+            throw "Invalid OCI blob digest."
+        }
+        $Path = Join-Path $Directory "blobs/sha256/$($Descriptor.digest.Substring(7))"
+        if ((Get-Item -LiteralPath $Path).Length -ne $Descriptor.size -or
+            (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Descriptor.digest.Substring(7)) {
+            throw "OCI blob mismatch: $($Descriptor.digest)"
+        }
+        return $Path
+    }
+
+    $Layout = Get-Content -LiteralPath "$Directory/index.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    $Target = $Layout.manifests[0]
+    if ($Layout.schemaVersion -ne 2 -or $Layout.manifests.Count -ne 1 -or
+        $Target.annotations.'io.containerd.image.name' -cne "docker.io/$($Row.image)" -or
+        $Target.annotations.'org.opencontainers.image.ref.name' -cne $Row.image.Split(':')[-1] -or
+        $Target.digest -cne $Row.imageId) {
+        throw "Unexpected tagged OCI image in the CI archive."
+    }
+
+    if ($Target.mediaType -ceq "application/vnd.oci.image.index.v1+json") {
+        $Index = Get-Content -LiteralPath (Get-VerifiedBlobPath $Target) -Raw -Encoding UTF8 | ConvertFrom-Json
+        $Candidates = @($Index.manifests | Where-Object {
+            $_.platform.os -ceq "linux" -and $_.platform.architecture -ceq "amd64"
+        })
+        if ($Index.schemaVersion -ne 2 -or $Index.mediaType -cne $Target.mediaType -or $Candidates.Count -ne 1) {
+            throw "Expected exactly one linux/amd64 executable in the CI index."
+        }
+        $Target = $Candidates[0]
+    }
+
+    $Raw = Get-Content -LiteralPath (Get-VerifiedBlobPath $Target) -Raw -Encoding UTF8
+    $Manifest = $Raw | ConvertFrom-Json
+    if ($Target.mediaType -cne "application/vnd.oci.image.manifest.v1+json" -or
+        $Manifest.schemaVersion -ne 2 -or $Manifest.mediaType -cne $Target.mediaType -or
+        $Manifest.config.mediaType -cne "application/vnd.oci.image.config.v1+json" -or
+        !$Manifest.layers.Count) {
+        throw "Invalid CI executable manifest."
+    }
+
+    $Config = Get-Content -LiteralPath (Get-VerifiedBlobPath $Manifest.config) -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($Config.os -cne "linux" -or $Config.architecture -cne "amd64" -or
+        $Config.config.Labels.'org.opencontainers.image.revision' -cne $SourceCommit -or
+        $Config.rootfs.diff_ids.Count -ne $Manifest.layers.Count) {
+        throw "Unexpected CI executable configuration."
+    }
+    foreach ($Layer in $Manifest.layers) {
+        Get-VerifiedBlobPath $Layer | Out-Null
+    }
+
+    return [pscustomobject]@{
+        Digest = $Target.digest
+        Manifest = $Raw
+        ConfigDigest = $Manifest.config.digest
+        DiffIds = $Config.rootfs.diff_ids
+    }
 }
 
 Write-Host "`n=== WORKFLOW VALIDATION ==="
@@ -398,7 +469,7 @@ try {
 
         if (
             $Entry.Count -ne 1 -or
-            $Entry[0].image -ne "stockflow-ci/${Service}:$Tag" -or
+            $Entry[0].image -cne "stockflow-ci/${Service}:$Tag" -or
             $Entry[0].imageId -notmatch '^sha256:[0-9a-f]{64}$' -or
             $Entry[0].platform -ne "linux/amd64"
         ) {
@@ -408,6 +479,11 @@ try {
 
     Write-Host "Source commit: $SourceCommit"
     Write-Host "Image tag: $Tag"
+
+    if ($Extended) {
+        $Executable = Get-ExecutableIdentity -Archive (Join-Path $WorkDirectory $Payload) `
+            -Row $Rows[0] -SourceCommit $SourceCommit
+    }
 
     Write-Host "`n=== LOAD VALIDATED IMAGES ==="
 
@@ -593,17 +669,27 @@ try {
             throw "Invalid registry digest."
         }
 
+        $PullIds = @($Row.imageId)
         if ($Extended) {
+            if ($Remote.imageDetails.Count -ne 1 -or $Detail.imageTags -cnotcontains $Tag -or
+                $Detail.repositoryName -cne $EcrRepository -or $Detail.registryId -cne $ExpectedAccount -or
+                $Digest -cne $Executable.Digest) {
+                throw "The ECR tag does not identify the validated executable."
+            }
             $Batch = Invoke-JsonCommand -Program "aws" -Arguments @(
                 "ecr", "batch-get-image", "--repository-name", $EcrRepository,
                 "--image-ids", "imageDigest=$Digest", "--profile", $AwsProfile,
                 "--region", $Region, "--output", "json", "--no-cli-pager"
             )
+            # Exact manifest equality binds the config and every ordered layer descriptor.
             if ($Batch.failures.Count -or $Batch.images.Count -ne 1 -or
                 $Batch.images[0].imageId.imageDigest -cne $Digest -or
-                ($Batch.images[0].imageManifest | ConvertFrom-Json).config.digest -cne $Row.imageId) {
+                $Batch.images[0].imageManifestMediaType -cne "application/vnd.oci.image.manifest.v1+json" -or
+                !$Executable.Manifest.Equals($Batch.images[0].imageManifest)) {
                 throw "Expected the validated single-platform executable manifest."
             }
+            # Docker image stores report the pulled manifest or its configuration as the ID.
+            $PullIds = @($Executable.Digest, $Executable.ConfigDigest)
         }
 
         $DigestReference = "$Uri@$Digest"
@@ -616,11 +702,16 @@ try {
                 $DigestReference
             )
 
-        Confirm-ImageIdentity `
+        $Pulled = Confirm-ImageIdentity `
             -Image $DigestReference `
-            -ExpectedId $Row.imageId `
-            -SourceCommit $SourceCommit |
-            Out-Null
+            -ExpectedId $PullIds `
+            -SourceCommit $SourceCommit
+
+        if ($Extended -and ($Pulled.RepoDigests -cnotcontains $DigestReference -or
+            ($Pulled.Descriptor -and $Pulled.Descriptor.digest -cne $Executable.Digest) -or
+            ($Pulled.RootFS.Layers -join ',') -cne ($Executable.DiffIds -join ','))) {
+            throw "Unexpected pulled executable digest or filesystem layers."
+        }
 
         $PublishedServices[$Service] = [ordered]@{
             repository = $EcrRepository
