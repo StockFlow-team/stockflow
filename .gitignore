@@ -11,6 +11,9 @@
 *.key
 *.p12
 *.jks
+*.keystore
+*.apk
+*.aab
 
 # Java / Gradle
 .gradle/
@@ -27,6 +30,8 @@ local.properties
 # Node.js
 node_modules/
 dist/
+/apps/desktop/release/
+/apps/mobile/release/
 coverage/
 .vite/
 .next/

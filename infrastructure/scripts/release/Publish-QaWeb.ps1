@@ -28,7 +28,10 @@ param(
     [string]$ApiId,
 
     [Parameter(ParameterSetName = 'Publish')]
-    [switch]$UpdateEntryPoints
+    [switch]$UpdateEntryPoints,
+
+    [Parameter(ParameterSetName = 'Publish')]
+    [switch]$RequireExtendedServices
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,6 +55,8 @@ function Confirm-WebRelease {
         throw 'Publishing requires the approved commit from a successful develop push.'
     }
 
+    $script:releaseTag = "sha-$ExpectedCommit-run-$RunId-a$($run.run_attempt)"
+
     # A locally supplied manifest alone cannot establish the origin of a build.
     $evidence = Join-Path $HOME "StockFlow-releases/web-$RunId-$([Guid]::NewGuid().ToString('N'))"
     gh run download $RunId --repo $repository --name stockflow-web-integrity --dir $evidence
@@ -59,6 +64,34 @@ function Confirm-WebRelease {
     foreach ($name in 'build-source.txt', 'SHA256SUMS') {
         $trusted = (Get-FileHash -LiteralPath (Join-Path $evidence $name) -Algorithm SHA256).Hash
         if ($trusted -cne $metadataHashes[$name]) { throw 'Local metadata differs from the CI artifact.' }
+    }
+}
+
+function Confirm-ExtendedServices {
+    $cluster = 'stockflow-qa-cluster'
+    $names = @('product-catalog', 'inventory-management', 'identity-management', 'expiration-management')
+    $result = Read-QaWebJson (@('ecs', 'describe-services', '--cluster', $cluster, '--services') + $names)
+    if ($result.failures.Count -or $result.services.Count -ne 4) { throw 'Missing QA services.' }
+    foreach ($name in $names) {
+        $service = $result.services | Where-Object serviceName -CEQ $name
+        if ($service.status -cne 'ACTIVE' -or $service.desiredCount -ne 1 -or
+            $service.runningCount -ne 1 -or $service.pendingCount -ne 0 -or
+            $service.deployments.Count -ne 1 -or $service.deployments[0].rolloutState -cne 'COMPLETED') {
+            throw "QA service is not stable: $name"
+        }
+        $running = Read-QaWebJson @('ecs', 'list-tasks', '--cluster', $cluster, '--service-name', $name)
+        if ($running.taskArns.Count -ne 1) { throw "Unexpected task count for $name." }
+        $task = (Read-QaWebJson @('ecs', 'describe-tasks', '--cluster', $cluster, '--tasks', $running.taskArns[0])).tasks[0]
+        if ($task.lastStatus -cne 'RUNNING' -or $task.healthStatus -cne 'HEALTHY' -or
+            $task.taskDefinitionArn -cne $service.taskDefinition) { throw "Unhealthy QA task: $name" }
+        if ($name -in 'identity-management', 'expiration-management') {
+            $image = Read-QaWebJson @('ecr', 'describe-images', '--repository-name', "stockflow/$name",
+                '--image-ids', "imageTag=$releaseTag")
+            $container = $task.containers | Where-Object name -CEQ $name
+            if (!$container.imageDigest -or $image.imageDetails[0].imageDigest -cne $container.imageDigest) {
+                throw "The running task does not match the web release: $name"
+            }
+        }
     }
 }
 
@@ -113,6 +146,12 @@ if (!$Publish) { return }
 Confirm-WebRelease
 $identity = Read-QaWebJson @('sts', 'get-caller-identity')
 if ($identity.Account -cne $account) { throw 'Unexpected QA account.' }
+if ($RequireExtendedServices) {
+    if ($ApiId -cne 'dr9gmbwtal' -or $BucketName -cne 'stockflow-qa-web-b28d3122d5824b5837f3c1b043') {
+        throw 'Unexpected STF-41 web destination.'
+    }
+    Confirm-ExtendedServices
+}
 $stage = Read-QaWebJson @('apigatewayv2', 'get-stage', '--api-id', $ApiId, '--stage-name', '$default')
 if ($stage.StageName -cne '$default') { throw 'Missing QA web stage.' }
 $s3 = @('--bucket', $BucketName, '--expected-bucket-owner', $account)

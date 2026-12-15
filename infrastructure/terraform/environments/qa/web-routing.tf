@@ -1,5 +1,5 @@
 locals {
-  web_services = var.web_enabled ? {
+  web_services = var.web_enabled ? merge({
     catalog = {
       port     = 8081
       priority = 10
@@ -12,7 +12,24 @@ locals {
       pattern  = "^/api/inventory/(items|movements)(/[^/]+)?/?$"
       prefix   = "/api/v1/inventory"
     }
-  } : {}
+    }, var.extended == null ? {} : {
+    identity = {
+      port     = local.extended_definitions.identity.port
+      priority = 40
+      pattern  = "^/api/identity/(register|login|me)$"
+      prefix   = "/api/v1/auth"
+    }
+    expiration = {
+      port     = local.extended_definitions.expiration.port
+      priority = 50
+      pattern  = "^/api/expiration/(summary|settings)$"
+      prefix   = "/api/v1/expiration"
+    }
+  }) : {}
+
+  web_task_groups = merge(module.ecs_foundation.security_group_ids, {
+    for name, group in aws_security_group.extended_task : name => group.id
+  })
 
   # Each connection gets exactly one outbound and one inbound SG rule.
   web_connections = var.web_enabled ? merge({
@@ -28,7 +45,7 @@ locals {
     }
     }, { for name, service in local.web_services : name => {
       source = aws_security_group.web["alb"].id
-      target = module.ecs_foundation.security_group_ids[name]
+      target = local.web_task_groups[name]
       port   = service.port
   } }) : {}
 }
@@ -143,5 +160,34 @@ resource "aws_lb_listener_rule" "web_api" {
   action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.web_api[each.key].arn
+  }
+}
+
+# Batches live directly under /api/v1. Keep the query string with the suffix.
+resource "aws_lb_listener_rule" "expiration_batches" {
+  count        = var.extended == null ? 0 : 1
+  listener_arn = aws_lb_listener.web[0].arn
+  priority     = 51
+  tags         = local.web_tags
+
+  condition {
+    path_pattern {
+      regex_values = ["^/api/expiration/batches(/[a-fA-F0-9-]+(/close)?)?$"]
+    }
+  }
+
+  transform {
+    type = "url-rewrite"
+    url_rewrite_config {
+      rewrite {
+        regex   = "^/api/expiration/(.*)$"
+        replace = "/api/v1/$1"
+      }
+    }
+  }
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.web_api["expiration"].arn
   }
 }

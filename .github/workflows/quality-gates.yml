@@ -38,6 +38,8 @@ jobs:
         service:
           - product-catalog
           - inventory-management
+          - identity-management
+          - expiration-management
 
     steps:
       - name: Checkout source
@@ -123,6 +125,8 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install workspace dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci
 
       - name: Execute frontend lint
@@ -135,7 +139,14 @@ jobs:
         run: npm run build
 
       - name: Verify frontend artifacts
-        run: test -f apps/web/dist/index.html
+        run: |
+          test -f apps/web/dist/index.html
+          test -s apps/desktop/dist/main.js
+          cmp apps/web/dist/index.html apps/desktop/dist/renderer/index.html
+          diff -qr apps/web/dist/assets apps/desktop/dist/renderer/assets
+          test -s apps/mobile/dist/transport.js
+          grep -Fq 'src="/transport.js"' apps/mobile/dist/index.html
+          diff -qr apps/web/dist/assets apps/mobile/dist/assets
 
       - name: Prepare frontend integrity metadata
         shell: bash
@@ -251,7 +262,7 @@ jobs:
             test -s index.html
           )
 
-          for SERVICE in product-catalog inventory-management; do
+          for SERVICE in product-catalog inventory-management identity-management expiration-management; do
 
             ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
 
@@ -274,7 +285,7 @@ jobs:
       - name: Package backend container images
         shell: bash
         run: |
-          for SERVICE in product-catalog inventory-management; do
+          for SERVICE in product-catalog inventory-management identity-management expiration-management; do
 
             ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
 
@@ -291,7 +302,7 @@ jobs:
       - name: Verify packaged container artifacts
         shell: bash
         run: |
-          for SERVICE in product-catalog inventory-management; do
+          for SERVICE in product-catalog inventory-management identity-management expiration-management; do
 
             ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
 
@@ -314,6 +325,13 @@ jobs:
       - name: Prepare isolated test environment
         run: python3 tests/quality/prepare.py
 
+      - name: Validate isolated Compose configuration
+        working-directory: infrastructure/docker
+        run: |
+          docker compose --env-file "$CI_ENV_FILE" \
+            -f compose.yaml -f compose.catalog.yaml -f compose.inventory.yaml \
+            -f compose.identity.yaml -f compose.expiration.yaml -f compose.deploy.yaml config --quiet
+
       - name: Start isolated application stack
         working-directory: infrastructure/docker
         run: |
@@ -322,6 +340,8 @@ jobs:
             -f compose.yaml \
             -f compose.catalog.yaml \
             -f compose.inventory.yaml \
+            -f compose.identity.yaml \
+            -f compose.expiration.yaml \
             -f compose.deploy.yaml \
             up -d --no-build --pull missing \
             --wait --wait-timeout 300
@@ -330,6 +350,12 @@ jobs:
             --retry-delay 2 \
             http://127.0.0.1:8080/ \
             -o /dev/null
+
+      - name: Verify Identity tokens and tenant isolation
+        run: python3 tests/quality/identity.py
+
+      - name: Verify expiration, product validation and inventory independence
+        run: python3 tests/quality/expiration.py
 
       - name: Gate 3 - Functional and Authorization
         run: |
@@ -381,13 +407,19 @@ jobs:
           printf 'service\timage\timageId\tplatform\n' \
             > "$OUTPUT/images.tsv"
 
+          # Keep the two-service STF-30 publication contract intact.
+          for NAME in identity expiration; do
+            DIR="$RUNNER_TEMP/stockflow-$NAME-image"
+            mkdir -p "$DIR"
+            cp "$OUTPUT/build-source.txt" "$OUTPUT/images.tsv" "$DIR/"
+          done
           IMAGES=()
 
           CONTAINERS=$(docker ps -q)
 
           test -n "$CONTAINERS"
 
-          for SERVICE in product-catalog inventory-management; do
+          for SERVICE in product-catalog inventory-management identity-management expiration-management; do
 
             SOURCE="stockflow/$SERVICE:0.1.0-local"
 
@@ -425,20 +457,34 @@ jobs:
 
             docker image tag "$SOURCE" "$TARGET"
 
+            DESTINATION="$OUTPUT"
+            if [ "$SERVICE" = identity-management ] || [ "$SERVICE" = expiration-management ]; then
+              DESTINATION="$RUNNER_TEMP/stockflow-${SERVICE%-management}-image"
+              docker image save "$TARGET" | gzip -1 > "$DESTINATION/$SERVICE.tar.gz"
+            else
+              IMAGES+=("$TARGET")
+            fi
+
             printf '%s\t%s\t%s\t%s\n' \
               "$SERVICE" \
               "$TARGET" \
               "$IMAGE_ID" \
               "$PLATFORM" \
-              >> "$OUTPUT/images.tsv"
-
-            IMAGES+=("$TARGET")
+              >> "$DESTINATION/images.tsv"
 
           done
 
           docker image save "${IMAGES[@]}" \
             | gzip -1 \
             > "$OUTPUT/stockflow-images.tar.gz"
+
+          for NAME in identity expiration; do
+            (
+              cd "$RUNNER_TEMP/stockflow-$NAME-image"
+              sha256sum "$NAME-management.tar.gz" images.tsv build-source.txt > SHA256SUMS
+              sha256sum --check SHA256SUMS
+            )
+          done
 
           cd "$OUTPUT"
 
@@ -460,6 +506,26 @@ jobs:
         with:
           name: stockflow-validated-images-${{ github.run_attempt }}
           path: ${{ runner.temp }}/stockflow-validated-images/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+      - name: Upload validated Identity image
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: stockflow-identity-image-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stockflow-identity-image/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+      - name: Upload validated Expiration image
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: stockflow-expiration-image-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stockflow-expiration-image/
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
@@ -501,6 +567,8 @@ jobs:
               -f compose.yaml \
               -f compose.catalog.yaml \
               -f compose.inventory.yaml \
+              -f compose.identity.yaml \
+              -f compose.expiration.yaml \
               -f compose.deploy.yaml \
               ps -a
           fi
@@ -515,6 +583,8 @@ jobs:
               -f compose.yaml \
               -f compose.catalog.yaml \
               -f compose.inventory.yaml \
+              -f compose.identity.yaml \
+              -f compose.expiration.yaml \
               -f compose.deploy.yaml \
               down -v --remove-orphans
 

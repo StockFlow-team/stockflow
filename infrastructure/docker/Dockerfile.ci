@@ -29,6 +29,45 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
     && rm -rf /tmp/installed /tmp/patches /var/lib/apt/lists/* \
     && install -d -m 0700 -o 10001 -g 10001 /app/runtime
 
+FROM patched-runtime AS identity-management
+
+COPY --chmod=0555 <<'START' /usr/local/bin/start-identity
+#!/bin/sh
+set -eu
+if [ "${SPRING_PROFILES_ACTIVE:-}" = qa ]; then
+    umask 077
+    printf '%s\n' "${IDENTITY_RDS_CA:?Missing RDS CA}" > /app/runtime/rds.pem
+    printf '%s\n' "${IDENTITY_TLS_CA:?Missing identity CA}" > /app/runtime/identity.pem
+    exec java -Djava.io.tmpdir=/app/runtime -XX:-UsePerfData -jar /app/application.jar
+fi
+exec java -jar /app/application.jar
+START
+
+USER 10001:10001
+VOLUME ["/app/runtime"]
+EXPOSE 8083
+ENTRYPOINT ["/usr/local/bin/start-identity"]
+
+FROM patched-runtime AS expiration-management
+
+COPY --chmod=0555 <<'START' /usr/local/bin/start-expiration
+#!/bin/sh
+set -eu
+if [ "${SPRING_PROFILES_ACTIVE:-}" = qa ]; then
+    umask 077
+    printf '%s\n' "${EXPIRATION_RDS_CA:?Missing RDS CA}" > /app/runtime/rds.pem
+    printf '%s\n' "${EXPIRATION_TLS_CA:?Missing expiration CA}" > /app/runtime/expiration.pem
+    printf '%s\n' "${CATALOG_TLS_CA:?Missing catalog CA}" > /app/runtime/catalog.pem
+    exec java -Djava.io.tmpdir=/app/runtime -XX:-UsePerfData -jar /app/application.jar
+fi
+exec java -jar /app/application.jar
+START
+
+USER 10001:10001
+VOLUME ["/app/runtime"]
+EXPOSE 8084
+ENTRYPOINT ["/usr/local/bin/start-expiration"]
+
 FROM patched-runtime AS product-catalog
 
 COPY --chmod=0555 <<'START' /usr/local/bin/start-catalog

@@ -46,7 +46,7 @@ resource "aws_apigatewayv2_vpc_link" "web" {
 }
 
 # API Gateway terminates public TLS. The only HTTP hop is the private VPC
-# link to the internal ALB. Both ECS services and S3 receive HTTPS.
+# link to the internal ALB. ECS services and S3 receive HTTPS.
 resource "aws_apigatewayv2_integration" "web" {
   for_each = var.web_enabled ? toset(["index", "static", "api"]) : toset([])
 
@@ -102,4 +102,26 @@ output "web_url" {
 output "web_bucket" {
   description = "Private upload destination for the verified stockflow-web-build artifact."
   value       = var.web_enabled ? var.web_bucket_name : null
+}
+
+# Keep the new public paths closed until both ECS services reach steady state.
+resource "aws_apigatewayv2_route" "extended" {
+  for_each = var.extended == null ? toset([]) : toset([
+    "POST /api/identity/register",
+    "POST /api/identity/login",
+    "GET /api/identity/me",
+    "POST /api/expiration/batches",
+    "GET /api/expiration/batches",
+    "GET /api/expiration/batches/{id}",
+    "PUT /api/expiration/batches/{id}",
+    "POST /api/expiration/batches/{id}/close",
+    "GET /api/expiration/summary",
+    "GET /api/expiration/settings",
+    "PUT /api/expiration/settings",
+  ])
+  api_id    = aws_apigatewayv2_api.web[0].id
+  route_key = each.key
+  target    = "integrations/${aws_apigatewayv2_integration.web["api"].id}"
+
+  depends_on = [module.extended]
 }

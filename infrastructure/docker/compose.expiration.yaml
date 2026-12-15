@@ -1,0 +1,68 @@
+services:
+  expiration-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${EXPIRATION_DB_NAME:-stockflow_expiration}
+      POSTGRES_USER: ${EXPIRATION_DB_USER:-expiration_dev}
+      POSTGRES_PASSWORD: ${EXPIRATION_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:${EXPIRATION_DB_PORT:-5436}:5432"
+    volumes:
+      - expiration-db-data:/var/lib/postgresql/data
+    networks:
+      - expiration-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  expiration-management:
+    build:
+      context: ../..
+      dockerfile: services/expiration-management/Dockerfile
+    image: stockflow/expiration-management:0.1.0-local
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      EXPIRATION_HTTP_HOST: 0.0.0.0
+      EXPIRATION_HTTP_PORT: 8084
+      EXPIRATION_JDBC_URL: jdbc:postgresql://expiration-db:5432/${EXPIRATION_DB_NAME:-stockflow_expiration}
+      EXPIRATION_DB_USER: ${EXPIRATION_DB_USER:-expiration_dev}
+      EXPIRATION_DB_PASSWORD: ${EXPIRATION_DB_PASSWORD:?Required}
+      EXPIRATION_TIME_ZONE: ${EXPIRATION_TIME_ZONE:-America/Guayaquil}
+      CATALOG_GRPC_HOST: product-catalog
+      PRODUCT_CATALOG_GRPC_PORT: 9091
+      CATALOG_GRPC_TIMEOUT_MS: ${CATALOG_GRPC_TIMEOUT_MS:-2000}
+      STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
+      TZ: ${TZ}
+    ports:
+      - "127.0.0.1:${EXPIRATION_HTTP_PORT:-8084}:8084"
+    depends_on:
+      expiration-db:
+        condition: service_healthy
+    networks:
+      - expiration-network
+      - application-network
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+volumes:
+  expiration-db-data:
+
+networks:
+  expiration-network:
+    driver: bridge

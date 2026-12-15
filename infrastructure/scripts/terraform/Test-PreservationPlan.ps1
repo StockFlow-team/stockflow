@@ -30,6 +30,11 @@ param(
     [switch]$WebRecovery,
     [string]$ReviewedWebPlanSha256,
 
+    [ValidateSet('Registry','Services')]
+    [string]$QaExtended,
+    [int]$ExtendedBaselineCount,
+    [string]$ReviewedExtendedPlanSha256,
+
     # Digest of a previously reviewed, complete drift array, including all values.
     # Omit for normal operation. Any addition, omission or difference rejects the plan.
     [string]$ReviewedDriftSha256
@@ -337,11 +342,136 @@ function Confirm-WebCreation($Item) {
     }
 }
 
+function Get-ExtendedAdditions {
+    foreach ($name in 'identity','expiration') {
+        if ($QaExtended -eq 'Registry') {
+            'module.container_registry.aws_ecr_repository.this["stockflow/{0}-management"]' -f $name
+            'aws_ecr_lifecycle_policy.extended["stockflow/{0}-management"]' -f $name
+            continue
+        }
+        foreach ($base in 'aws_db_instance.extended','aws_db_parameter_group.extended',
+            'aws_security_group.extended_task','aws_security_group.extended_db',
+            'aws_cloudwatch_log_group.extended','terraform_data.extended_init',
+            'aws_vpc_security_group_ingress_rule.workload_https','aws_vpc_security_group_egress_rule.extended_https',
+            'aws_vpc_security_group_egress_rule.extended_layers','aws_vpc_security_group_ingress_rule.web',
+            'aws_vpc_security_group_egress_rule.web','aws_lb_target_group.web_api','aws_lb_listener_rule.web_api') {
+            '{0}["{1}"]' -f $base,$name
+        }
+        foreach ($suffix in 'app','flyway','tls') {
+            'aws_secretsmanager_secret.extended["{0}/{1}"]' -f $name,$suffix
+        }
+        'module.extended["{0}"].aws_ecs_task_definition.this' -f $name
+        'module.extended["{0}"].aws_ecs_service.this' -f $name
+    }
+    if ($QaExtended -eq 'Services') {
+        foreach ($link in 'identity-db','expiration-db','expiration-grpc') {
+            'aws_vpc_security_group_ingress_rule.extended["{0}"]' -f $link
+            'aws_vpc_security_group_egress_rule.extended["{0}"]' -f $link
+        }
+        'aws_lb_listener_rule.expiration_batches[0]'
+        foreach ($key in 'POST /api/identity/register','POST /api/identity/login','GET /api/identity/me',
+            'GET /api/expiration/batches','POST /api/expiration/batches','GET /api/expiration/batches/{id}',
+            'PUT /api/expiration/batches/{id}','POST /api/expiration/batches/{id}/close',
+            'GET /api/expiration/summary','GET /api/expiration/settings','PUT /api/expiration/settings') {
+            'aws_apigatewayv2_route.extended["' + $key + '"]'
+        }
+    }
+}
+
+function Confirm-ExtendedUpdate($Item) {
+    $change = $Item.change
+    $new = $change.after
+    if (((Get-WebChangedFields $change) -join ',') -cne 'policy' -or
+        $new.service_name -cne "com.amazonaws.us-east-1.$($Item.index)" -or
+        $new.vpc_endpoint_type -cne 'Interface' -or !$new.private_dns_enabled) {
+        throw 'Only private endpoint policy expansion is allowed'
+    }
+    if ($Item.index -in 'logs','secretsmanager') {
+        # Exact new log and secret ARNs are not available before creation.
+        if (!$change.after_unknown.policy -or $null -ne $new.policy) { throw 'Unexpected endpoint policy' }
+        return
+    }
+    $policy = ConvertFrom-Json $change.before.policy
+    $pull = @($policy.Statement | Where-Object { $_.Action -ccontains 'ecr:BatchGetImage' })
+    $prefix = 'arn:aws:ecr:us-east-1:020096734544:repository/stockflow'
+    if ($pull.Count -ne 1 -or $pull[0].Resource.Count -ne 2 -or
+        $pull[0].Resource -cnotcontains "$prefix/product-catalog" -or
+        $pull[0].Resource -cnotcontains "$prefix/inventory-management") { throw 'Unexpected registry baseline' }
+    $pull[0].Resource += @("$prefix/expiration-management","$prefix/identity-management")
+    $actual = ConvertFrom-Json $new.policy
+    if ((ConvertTo-Json $policy -Depth 30 -Compress) -cne (ConvertTo-Json $actual -Depth 30 -Compress)) {
+        throw 'Unexpected ECR permissions'
+    }
+}
+
+function Confirm-ExtendedCreation($Item) {
+    $a = $Item.change.after
+    switch ($Item.type) {
+        'aws_ecr_repository' {
+            if ($a.name -cne $Item.index -or $a.image_tag_mutability -cne 'IMMUTABLE' -or $a.force_delete -or
+                !$a.image_scanning_configuration[0].scan_on_push -or
+                $a.encryption_configuration[0].encryption_type -cne 'AES256') { throw 'Unexpected repository' }
+        }
+        'aws_ecr_lifecycle_policy' {
+            $rules = (ConvertFrom-Json $a.policy).rules
+            if ($rules.Count -ne 1 -or $rules[0].selection.tagStatus -cne 'untagged' -or
+                $rules[0].selection.countType -cne 'sinceImagePushed' -or $rules[0].selection.countUnit -cne 'days' -or
+                $rules[0].selection.countNumber -ne 30 -or $rules[0].action.type -cne 'expire') { throw 'Unexpected retention' }
+        }
+        'terraform_data' {
+            if ($a.input -ne (Get-FileHash -LiteralPath "$PSScriptRoot/extended_private.py" -Algorithm SHA256).Hash) {
+                throw 'Initializer checksum mismatch'
+            }
+        }
+        'aws_lb_target_group' {
+            if ($a.protocol -cne 'HTTPS' -or $a.target_type -cne 'ip' -or
+                $a.health_check[0].path -cne '/actuator/health/readiness' -or
+                $a.port -ne @{ identity = 8083; expiration = 8084 }[$Item.index]) { throw 'Unexpected HTTPS target' }
+        }
+        'aws_apigatewayv2_route' {
+            if ($a.api_id -cne 'dr9gmbwtal' -or $a.route_key -cne $Item.index -or
+                $a.target -cne "integrations/$apiIntegration") { throw 'Unexpected API target' }
+        }
+    }
+    if ($Item.type -like 'aws_vpc_security_group_*_rule') {
+        $port = switch ($Item.index) {
+            'expiration-grpc' { 9091 }
+            'identity-db' { 5432 }
+            'expiration-db' { 5432 }
+            default { if ($Item.name -eq 'web') { @{ identity = 8083; expiration = 8084 }[$Item.index] } else { 443 } }
+        }
+        if ($a.ip_protocol -cne 'tcp' -or $a.from_port -ne $port -or $a.to_port -ne $port -or
+            $a.cidr_ipv4 -or $a.cidr_ipv6 -or (($Item.name -ceq 'extended_layers') -ne [bool]$a.prefix_list_id)) {
+            throw 'Unexpected network rule'
+        }
+    }
+}
+
 function Confirm-Preservation($Plan) {
     $expectedCreates = @()
     $expectedUpdates = @()
     $updated = @()
     $initializerReplacements = 0
+    if ($QaExtended) {
+        $script:reason = 'unexpected STF-41 scope or QA baseline'
+        if ($QaEcsFoundation -or $QaCatalog -or $QaInventory -or $QaWeb -or $InventoryRecovery -or $WebRecovery -or
+            $ExpectedImports.Count -or $ExpectedMoves.Count -or $ExpectedNewOutputs.Count -or $ExtendedBaselineCount -le 0 -or
+            !$Plan.variables.extended_registry_enabled.value -or !$Plan.variables.web_enabled.value -or
+            !$Plan.variables.catalog.value.online -or !$Plan.variables.inventory.value.online -or
+            $Plan.variables.catalog.value.approved_image_digest -cne 'sha256:69e5b318d167256d728d9bc4abbad38f09c78665e6cc8fc32f0197faabf1042a' -or
+            $Plan.variables.web_bucket_name.value -cne 'stockflow-qa-web-b28d3122d5824b5837f3c1b043' -or
+            $Plan.output_changes.web_url.after -cne 'https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com' -or
+            (($QaExtended -eq 'Services') -ne [bool]$Plan.variables.extended.value)) { throw 'Wrong QA release' }
+        $expectedCreates = @(Get-ExtendedAdditions)
+        if ($QaExtended -eq 'Services') {
+            $api = $Plan.resource_changes | Where-Object address -CEQ 'aws_apigatewayv2_integration.web["api"]'
+            $apiIntegration = $api.change.before.id
+            if (!$apiIntegration -or !$Plan.variables.extended.value.academy_allows_labrole) { throw 'Wrong API or role' }
+            $expectedUpdates = @('aws_vpc_endpoint.workload["ecr.api"]','aws_vpc_endpoint.workload["ecr.dkr"]',
+                'aws_vpc_endpoint.workload["logs"]','aws_vpc_endpoint.workload["secretsmanager"]')
+        }
+    }
+    elseif ($ExtendedBaselineCount -or $ReviewedExtendedPlanSha256) { throw 'Extended mode required' }
     if ($WebRecovery -and !$QaWeb) { throw 'Web mode required for recovery' }
     if ($QaWeb) {
         $script:reason = 'conflicting web scope or incorrect QA inputs'
@@ -505,6 +635,12 @@ function Confirm-Preservation($Plan) {
     if ($Plan.PSObject.Properties['checks']) {
         if ($Plan.checks -isnot [array]) { throw 'Invalid checks' }
         foreach ($check in $Plan.checks) {
+            if ($QaExtended -eq 'Services' -and $check.status -ceq 'unknown' -and
+                $check.address.kind -ceq 'var' -and $check.address.to_display -ceq 'module.extended.var.secret_refs' -and
+                $check.instances.Count -eq 2 -and
+                (($check.instances | ForEach-Object { $_.address.to_display } | Sort-Object -Unique) -join ',') -ceq
+                    'module.extended["expiration"].var.secret_refs,module.extended["identity"].var.secret_refs' -and
+                !($check.instances | Where-Object status -CNE 'unknown')) { continue }
             # Secrets Manager appends a random suffix when creating each ARN.
             # The module validates those references before registering the task.
             $workload = if ($QaInventory) { 'inventory' } else { 'catalog' }
@@ -571,12 +707,26 @@ function Confirm-Preservation($Plan) {
             if ($moving -or $importing -or $change.actions[0] -cnotin 'read', 'no-op') {
                 throw 'Unexpected data action'
             }
-            if ($QaWeb -and $change.actions[0] -ceq 'read') {
+            if ($QaExtended -and $change.actions[0] -ceq 'update') {
+            $script:reason = 'unexpected change to existing QA resources'
+            if ($moving -or $importing -or $expectedUpdates -cnotcontains $item.address) { throw 'Unexpected update' }
+            Confirm-ExtendedUpdate $item
+            $updated += $item.address
+            continue
+        }
+        if ($QaWeb -and $change.actions[0] -ceq 'read') {
                 if ($item.address -cnotin 'data.aws_network_interface.web_static[0]','data.aws_network_interface.web_static[1]') {
                     throw 'Unexpected data read'
                 }
                 $webReads += $item.address
             }
+            continue
+        }
+        if ($QaExtended -and $change.actions[0] -ceq 'update') {
+            $script:reason = 'unexpected change to existing QA resources'
+            if ($moving -or $importing -or $expectedUpdates -cnotcontains $item.address) { throw 'Unexpected update' }
+            Confirm-ExtendedUpdate $item
+            $updated += $item.address
             continue
         }
         if ($QaWeb -and $change.actions[0] -ceq 'update') {
@@ -597,7 +747,8 @@ function Confirm-Preservation($Plan) {
         }
         if ($change.actions[0] -ceq 'create') {
             $provider = 'registry.terraform.io/hashicorp/aws'
-            if (($QaCatalog -eq 'Deployment' -and $item.address -ceq 'terraform_data.catalog_init[0]') -or
+            if (($QaExtended -and $item.type -ceq 'terraform_data') -or
+                ($QaCatalog -eq 'Deployment' -and $item.address -ceq 'terraform_data.catalog_init[0]') -or
                 ($QaInventory -and $item.address -ceq 'terraform_data.inventory_init[0]')) {
                 $provider = 'terraform.io/builtin/terraform'
             }
@@ -606,15 +757,20 @@ function Confirm-Preservation($Plan) {
                 $item.provider_name -cne $provider) {
                 throw 'Unapproved creation'
             }
+            if ($QaExtended) {
+                $script:reason = 'unexpected STF-41 creation settings'
+                Confirm-ExtendedCreation $item
+            }
             if ($QaInventory) { Confirm-InventoryCreation $item }
             if ($QaWeb) {
                 $script:reason = 'unexpected web creation settings'
                 Confirm-WebCreation $item
             }
             $globalDns = $QaInventory -and $item.address -cin 'aws_route53_zone.catalog_grpc[0]','aws_route53_record.catalog_grpc[0]'
-            if (($QaCatalog -or $QaInventory) -and !$globalDns -and $provider -eq 'registry.terraform.io/hashicorp/aws' -and
+            if (($QaCatalog -or $QaInventory -or $QaExtended) -and !$globalDns -and $provider -eq 'registry.terraform.io/hashicorp/aws' -and
                 $change.after.region -cne 'us-east-1') { throw 'Unexpected region' }
-            if (($QaCatalog -or $QaInventory) -and $item.address -cin 'aws_db_instance.catalog[0]','aws_db_instance.inventory[0]') {
+            if (($QaExtended -and $item.type -ceq 'aws_db_instance') -or
+                (($QaCatalog -or $QaInventory) -and $item.address -cin 'aws_db_instance.catalog[0]','aws_db_instance.inventory[0]')) {
                 $db = $change.after
                 if ($db.engine -cne 'postgres' -or $db.engine_version -cne '17' -or
                     $db.instance_class -cne 'db.t4g.micro' -or $db.allocated_storage -ne 20 -or
@@ -624,7 +780,8 @@ function Confirm-Preservation($Plan) {
                     throw 'Unexpected database configuration'
                 }
             }
-            if (($QaCatalog -or $QaInventory) -and $item.address -cin 'module.catalog[0].aws_ecs_task_definition.this','module.inventory[0].aws_ecs_task_definition.this') {
+            if (($QaExtended -and $item.type -ceq 'aws_ecs_task_definition') -or
+                (($QaCatalog -or $QaInventory) -and $item.address -cin 'module.catalog[0].aws_ecs_task_definition.this','module.inventory[0].aws_ecs_task_definition.this')) {
                 if ($InventoryRecovery) {
                     $containers = @(ConvertFrom-Json -InputObject $change.after.container_definitions)
                     $image = '020096734544.dkr.ecr.us-east-1.amazonaws.com/stockflow/inventory-management@sha256:b4732cc09c46a50b98bb3f9f86615bbd531c9bdbf1a62d8a2a9ce70ca1a1aae5'
@@ -639,7 +796,8 @@ function Confirm-Preservation($Plan) {
                     throw 'Unexpected role delegation'
                 }
             }
-            if (($QaCatalog -or $QaInventory) -and $item.address -cin 'module.catalog[0].aws_ecs_service.this','module.inventory[0].aws_ecs_service.this') {
+            if (($QaExtended -and $item.type -ceq 'aws_ecs_service') -or
+                (($QaCatalog -or $QaInventory) -and $item.address -cin 'module.catalog[0].aws_ecs_service.this','module.inventory[0].aws_ecs_service.this')) {
                 $service = $change.after
                 if ($service.desired_count -ne 1 -or $service.launch_type -cne 'FARGATE' -or
                     $service.enable_execute_command -ne $false -or $service.network_configuration.Count -ne 1 -or
@@ -683,6 +841,8 @@ function Confirm-Preservation($Plan) {
         $script:reason = 'incomplete QA web baseline'
         throw 'Unexpected web plan'
     }
+    if ($QaExtended -and ($updated.Count -ne $expectedUpdates.Count -or
+        ($updated.Count + $unchanged) -ne $ExtendedBaselineCount)) { throw 'Incomplete extended baseline' }
     if ($InventoryRecovery -and $initializerReplacements -ne 1) { throw 'Missing initializer recovery' }
     if ($QaInventory -and ($updated.Count -ne $expectedUpdates.Count -or
         ($unchanged + $updated.Count + $initializerReplacements) -ne $InventoryBaselineCount)) { throw 'Incomplete Inventory baseline' }
@@ -702,6 +862,16 @@ function Confirm-Preservation($Plan) {
                 throw 'Invalid output'
             }
             if ($actions[0] -ceq 'no-op') { continue }
+            if ($QaExtended -eq 'Registry' -and $actions[0] -ceq 'update' -and
+                $output.Name -cin 'ecr_repository_names','ecr_repository_arns','ecr_repository_urls' -and
+                !$output.Value.after_sensitive) {
+                foreach ($key in 'stockflow/product-catalog','stockflow/inventory-management') {
+                    if (!$output.Value.before.$key -or $output.Value.before.$key -cne $output.Value.after.$key) {
+                        throw 'Existing repository output changed'
+                    }
+                }
+                continue
+            }
             if ($actions[0] -cne 'create' -or $ExpectedNewOutputs -cnotcontains $output.Name -or
                 $output.Value.after_sensitive -isnot [bool] -or $output.Value.after_sensitive) {
                 throw 'Unexpected output'
@@ -734,6 +904,13 @@ try {
         if ($ReviewedInventoryPlanSha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
             (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $ReviewedInventoryPlanSha256) {
             throw 'Inventory plan mismatch'
+        }
+    }
+    if ($QaExtended) {
+        $reason = 'missing or different reviewed STF-41 plan'
+        if ($ReviewedExtendedPlanSha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
+            (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $ReviewedExtendedPlanSha256) {
+            throw 'Extended plan mismatch'
         }
     }
     $reason = 'terraform show failed'
