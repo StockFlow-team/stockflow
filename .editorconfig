@@ -1,0 +1,53 @@
+
+# StockFlow - Editor Configuration
+
+root = true
+
+# Default configuration
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 2
+trim_trailing_whitespace = true
+
+# Java source files
+[*.java]
+indent_size = 4
+
+# Kotlin and Gradle Kotlin DSL
+[*.{kt,kts}]
+indent_size = 4
+
+# Gradle Groovy DSL
+[*.gradle]
+indent_size = 4
+
+# Markdown documentation
+[*.md]
+trim_trailing_whitespace = false
+
+# Configuration and contract files
+[*.{json,yml,yaml,proto,properties}]
+indent_size = 2
+
+# Terraform infrastructure files
+[*.{tf,tfvars,hcl}]
+indent_size = 2
+
+# Web application source files
+[*.{js,jsx,ts,tsx,css,html}]
+indent_size = 2
+
+# PowerShell scripts
+[*.ps1]
+indent_size = 4
+
+# Windows batch scripts
+[*.{bat,cmd}]
+end_of_line = crlf
+
+# Makefiles
+[Makefile]
+indent_style = tab
