@@ -1,0 +1,36 @@
+
+# StockFlow - Conventional Commit Template
+
+# Format:
+# type(scope): short description
+#
+# Optional body:
+# Explain what changed and why.
+#
+# Footer:
+# Refs: STF-XX
+#
+# Allowed types:
+# feat:     New functionality
+# fix:      Bug fix
+# docs:     Documentation changes
+# style:    Code formatting
+# refactor: Code restructuring
+# perf:     Performance improvements
+# test:     Test changes
+# build:    Build system and dependencies
+# ci:       Continuous integration changes
+# chore:    Repository maintenance
+# revert:   Revert previous changes
+#
+# Example:
+# chore(repo): initialize monorepo structure
+#
+# Refs: STF-15
+#
+# Guidelines:
+# - Write commit messages in English.
+# - Use the imperative mood.
+# - Keep the description concise.
+# - Reference the corresponding Jira issue.
+# - Document breaking changes when applicable.
