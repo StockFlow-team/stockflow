@@ -390,7 +390,8 @@ exercising the communication between deployed microservices.
 | Branch | Responsibility |
 | --- | --- |
 | `main` | Stable and approved production releases |
-| `qa` | Release candidate validation and quality assurance |
+| `qa` | Complete validated platform |
+| `qa-release` | Cumulative production increments selected from QA |
 | `develop` | Development and continuous integration |
 | `feature/*` | Jira-based feature and implementation tasks |
 | `fix/*` | Defect corrections |
@@ -399,8 +400,9 @@ The standard promotion workflow is:
 
 `feature/*` -> `develop` -> `qa` -> `main`
 
-Production changes require the designated production review
-and approval process.
+For smaller reviews, use `qa` -> `qa-release` -> `main` under the
+[incremental promotion procedure](docs/governance/release-governance.md#6-production-promotion).
+Both paths require instructor approval for each production merge.
 
 ## Contribution Guidelines
 

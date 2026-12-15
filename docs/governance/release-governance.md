@@ -4,7 +4,6 @@
 |---|---|
 | Related issue | STF-20 |
 | Status | Active engineering policy |
-| Current milestone target | QA |
 
 ## 1. Purpose
 
@@ -18,10 +17,11 @@ for the StockFlow project.
 |---|---|
 | feature/STF-* | Independent development |
 | develop | Validated development integration |
-| qa | Integrated quality assurance releases |
+| qa | Complete validated platform |
+| qa-release | Permanent cumulative production candidate selected from QA |
 | main | Authorized production releases |
 
-Historical feature branches are retained.
+Retain all historical branches.
 
 Direct development on integration and production
 branches must be avoided.
@@ -44,8 +44,8 @@ Before integrating a feature branch into develop:
 The StockFlow Release Gate is the aggregate
 quality validation control.
 
-Backend, frontend and runtime jobs must
-complete successfully.
+The complete platform requires successful backend, frontend and runtime jobs.
+Incremental candidates must also pass every check applicable to their own scope.
 
 A failed, cancelled or skipped required job
 must prevent successful release validation.
@@ -69,24 +69,46 @@ the corresponding deployment work items.
 
 ## 6. Production Promotion
 
-Production promotions must originate from qa.
+Only two branches in this repository may target `main`. Use `qa` for the complete
+platform with the full pipeline. Use the permanent `qa-release` branch for small,
+cumulative reviews while `qa` retains the complete validated platform.
 
-Production requires the designated professor
-approval according to the established project
-governance policy.
+1. Start `qa-release` at `main` once. Select one coherent scope with its dependencies
+   and existing tests. Prefer current QA blobs. Record the source commit for any
+   historical exception and prove it is an ancestor of QA.
+2. Review the scope and gate through `develop` then `qa` first. Pin the successful
+   QA push SHA in a `QA-Source` trailer on the candidate tip. Link that run in the PR.
+   Confirm that the PR's workflow matches the reviewed QA version before approval.
+3. Open one production PR at a time. Freeze its scope during review. Require the
+   protected gate, resolved conversations and explicit instructor approval of the
+   latest changes under the [approval policy](production-approval-policy.md).
+4. Use a merge commit. After approval and merge, fetch without pruning, fast-forward
+   `qa-release` to `origin/main` and push that fast-forward to `qa-release`. Retain
+   the branch. Never force-push or reduce QA. Source approval grants no AWS deployment permission.
 
-Existing main branch protection must be preserved.
+### Foundation gate
 
-Production remains outside the current
-QA-focused development milestone.
+QA stores the inactive template `.github/production/foundation.yml`. Copy it unchanged
+to `.github/workflows/quality-gates.yml` on the foundation branch. This gives the PR
+one StockFlow Release Gate even though the initial main tree has no workflow.
+The verifier runs from the QA checkout with read-only access. It checks the source
+branch, base, pinned QA push and required jobs, then compares every candidate path,
+mode and blob with its approved origin. The original README stays on main and two
+empty service directories come from PR #1. All remaining additions come from QA.
+
+No application or Terraform code is in this increment. Report foundation checks
+separately from full QA evidence. Before expanding the scope, review the updated
+file selection and enable the applicable existing component checks through QA.
+The foundation gate rejects every other scope.
 
 ## 7. Branch Protection Policy
 
 The intended enforcement includes:
 
 - Pull request-based integration.
-- Required StockFlow Release Gate.
-- Resolved review conversations.
+- Up-to-date branches and the required StockFlow Release Gate.
+- Instructor approval, dismissal of stale reviews and approval of the latest push.
+- Resolved review conversations and administrator enforcement.
 - Prohibited force pushes.
 - Prohibited branch deletion.
 
@@ -110,8 +132,7 @@ CI artifacts include:
 - SHA-256 checksums.
 - Application build outputs.
 
-CI artifacts currently have a 14-day
-retention period.
+Retention depends on the workflow and artifact type.
 
 They are validation artifacts, not a permanent
 production artifact registry.
@@ -125,9 +146,6 @@ source commit and validated artifacts.
 
 Version numbers must not be reassigned
 to different released content.
-
-Immutable container image publishing and digest-based
-promotion will be implemented in subsequent work items.
 
 ## 10. Failure and Rollback Policy
 

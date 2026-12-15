@@ -66,8 +66,10 @@ Complete this section for pull requests targeting qa.
 
 Complete this section for pull requests targeting main.
 
-- [ ] Source branch is qa
-- [ ] Quality assurance validation completed
+- [ ] Same-repository source is `qa` (complete) or `qa-release` (incremental)
+- [ ] QA commit and successful push run linked
+- [ ] Incremental scope, file origins and workflow compared with reviewed QA, if applicable
+- [ ] Candidate checks and any inapplicable checks distinguished from QA evidence
 - [ ] Production reviewer requested
 - [ ] Validation evidence attached
 - [ ] Release version identified
