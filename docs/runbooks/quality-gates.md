@@ -55,15 +55,17 @@ The StockFlow Release Gate aggregates the required job results and rejects the r
 
 ## 6. Branching and Release Governance
 
-The repository maintains three permanent branches:
+The repository maintains four permanent branches.
 
 - `develop`: development integration.
-- `qa`: release candidate validation.
+- `qa`: complete platform validation.
+- `qa-release`: cumulative increments selected from QA.
 - `main`: approved production releases.
 
 Feature changes must be integrated into develop before promotion to QA.
 
-Production pull requests must originate from qa.
+Only this repository's `qa` (complete) or `qa-release` (incremental) may target `main`.
+Follow the [release procedure](../governance/release-governance.md#6-production-promotion) for scope and check requirements.
 
 Production deployment requires instructor approval and the approved merge into main.
 

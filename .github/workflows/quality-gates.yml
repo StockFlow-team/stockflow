@@ -610,6 +610,7 @@ jobs:
           BACKEND_RESULT: ${{ needs.backend.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           RUNTIME_RESULT: ${{ needs.runtime.result }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
 
         run: |
           echo "Backend: $BACKEND_RESULT"
@@ -623,9 +624,11 @@ jobs:
             exit 1
           fi
 
+          # This is the complete pipeline. The reviewed qa-release template
+          # occupies this same workflow path only in the foundation tree.
           if [ "$GITHUB_BASE_REF" = "main" ] &&
-             [ "$GITHUB_HEAD_REF" != "qa" ]; then
-            echo "Production promotion must originate from qa."
+             { [ "$SOURCE_REPO" != "$GITHUB_REPOSITORY" ] || [ "$GITHUB_HEAD_REF" != "qa" ]; }; then
+            echo "Complete promotions must come from this repository's qa branch."
             exit 1
           fi
 

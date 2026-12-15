@@ -29,7 +29,8 @@ StockFlow follows a controlled feature-branch workflow.
 | Branch | Responsibility |
 | --- | --- |
 | `main` | Stable and approved production releases |
-| `qa` | Quality assurance and release candidate validation |
+| `qa` | Complete validated platform |
+| `qa-release` | Permanent cumulative branch for reviewed selections from QA |
 | `develop` | Integration of completed development work |
 | `feature/*` | Task-specific implementation |
 | `fix/*` | Defect corrections |
@@ -169,7 +170,8 @@ Development pull requests target `develop`.
 
 Quality assurance promotion pull requests target `qa`.
 
-Production promotion pull requests originate from `qa` and target `main`.
+Only `qa` (complete) and `qa-release` (incremental) in this repository may target `main`.
+Follow the [production promotion procedure](docs/governance/release-governance.md#6-production-promotion).
 
 ## 9. Production Approval
 

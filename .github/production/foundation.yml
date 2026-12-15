@@ -1,0 +1,27 @@
+name: StockFlow Foundation Promotion
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  release-gate:
+    name: StockFlow Release Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the complete QA history and its reviewed verifier
+        uses: actions/checkout@v5
+        with:
+          ref: qa
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the production candidate against QA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/production/verify_foundation.py

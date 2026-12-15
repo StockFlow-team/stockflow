@@ -14,13 +14,15 @@ Its objective is to maintain production stability, release traceability, archite
 | `feature/*` | Individual development tasks |
 | `fix/*` | Defect corrections |
 | `develop` | Development integration |
-| `qa` | Quality assurance and release candidate validation |
+| `qa` | Complete validated platform |
+| `qa-release` | Permanent cumulative selection from QA for instructor review |
 | `main` | Stable and approved production releases |
 
 All standard releases must follow the established promotion workflow:
 
 `feature/*` -> `develop` -> `qa` -> `main`
 
+For incremental reviews, use `qa` -> `qa-release` -> `main` under the [release procedure](release-governance.md#6-production-promotion).
 Direct development commits to `main` are not permitted under this policy.
 
 ## 3. Roles and Responsibilities
@@ -61,7 +63,7 @@ Repository ownership and technical administration remain with the designated org
 3. A promotion pull request from `develop` to `qa` is created.
 4. Automated and manual quality assurance validations are completed.
 5. Identified defects are corrected and revalidated.
-6. A production pull request from `qa` to `main` is created.
+6. Open one production PR at a time from this repository's `qa` (complete) or `qa-release` (incremental) into `main`.
 7. The professor is requested as the production reviewer.
 8. The reviewer evaluates the implementation and validation evidence.
 9. Requested corrections are addressed and revalidated.
@@ -77,7 +79,8 @@ Each production pull request must provide:
 
 - Relevant Jira issues.
 - A summary of included changes.
-- Automated test results.
+- QA source SHA, successful QA push run and separate results for the proposed tree.
+- For increments, the selected paths, historical exceptions and verified workflow source.
 - Integration and quality assurance evidence.
 - Relevant security validations.
 - Architectural changes, when applicable.
