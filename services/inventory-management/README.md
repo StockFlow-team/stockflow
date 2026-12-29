@@ -146,8 +146,9 @@ Shared contract location, relative to the repository root:
 2. Inventory Management validates the request.
 3. Product Catalog validates the product through gRPC.
 4. Inventory Management applies the stock adjustment.
-5. PostgreSQL persists the movement and updated stock.
+5. PostgreSQL persists the movement, updated stock, and outbox event.
 6. The service returns the operation result.
+7. A scheduled publisher sends the event to Kafka.
 
 Inventory Management does not access the Product Catalog
 database directly.
@@ -158,8 +159,28 @@ database directly.
 | --- | --- | --- |
 | Product Catalog | `product-catalog:9091` | gRPC |
 | Inventory Database | `inventory-db:5432` | PostgreSQL |
+| Event Broker | `kafka:9092` | Kafka |
 
 The default gRPC timeout is 2000 milliseconds.
+
+### Published Events
+
+| Topic | Key | Published When |
+| --- | --- | --- |
+| `inventory.stock-changed.v1` | `tenantId:productId` | A stock movement is committed |
+
+Event contracts, relative to the repository root:
+
+`contracts/events/README.md`
+
+Delivery is at least once, so consumers must deduplicate
+by `eventId`. Events of one product keep their order.
+
+Movements are accepted while Kafka is unavailable. Their
+events are published in order when it returns.
+
+See [ADR-006](../../docs/adr/ADR-006-event-publishing-transactional-outbox.md)
+for the design decision.
 
 ## 7. Data Ownership
 
@@ -176,10 +197,19 @@ Inventory data is logically isolated by tenant.
 
 ### Transactional Consistency
 
-Stock adjustments and movement records must be committed
-within the same local database transaction.
+Stock adjustments, movement records, and outbox events
+must be committed within the same local database transaction.
 
 Failed operations must not produce partial inventory updates.
+
+### Transactional Outbox
+
+Each new movement inserts one row into `outbox_events`.
+Replayed and rejected movements insert none.
+
+The publisher sets `published_at` once Kafka acknowledges
+the event. Rows are written even when publishing is
+disabled, and published rows are not removed yet.
 
 ### Concurrency Control
 
@@ -215,6 +245,9 @@ variables.
 | CATALOG_GRPC_HOST | Product Catalog hostname | product-catalog |
 | PRODUCT_CATALOG_GRPC_PORT | Product Catalog gRPC port | 9091 |
 | CATALOG_GRPC_TIMEOUT_MS | gRPC request timeout | 2000 |
+| INVENTORY_EVENTS_ENABLED | Event publishing, disabled by default | true |
+| INVENTORY_EVENTS_INTERVAL_MS | Delay between publishing runs | 1000 (default) |
+| KAFKA_BOOTSTRAP_SERVERS | Kafka broker address | kafka:9092 |
 | STOCKFLOW_LOCAL_JWT_SECRET | Development JWT signing secret | Environment secret |
 | TZ | Container time zone | America/Guayaquil |
 
@@ -369,9 +402,9 @@ development milestone and remain pending:
 
 - Batch and expiration management.
 - Multiple warehouse management.
-- Event-driven communication.
-- Transactional Outbox integration.
-- Message broker integration.
+- Event consumption from other services.
+- Clean-up of published outbox events.
+- Message broker authentication and QA deployment.
 - n8n business workflow integration.
 - Production identity provider integration.
 - Production-grade inter-service security.
