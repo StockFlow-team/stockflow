@@ -20,6 +20,7 @@ config = {
     "POSTGRES_IMAGE": "postgres:17-bookworm",
     "N8N_IMAGE": "docker.n8n.io/n8nio/n8n:2.49.8",
     "MAILPIT_IMAGE": "ghcr.io/axllent/mailpit:v1.33.1",
+    "KAFKA_IMAGE": "apache/kafka:3.9.2",
     "CATALOG_DB_NAME": "stockflow_catalog",
     "CATALOG_DB_USER": "catalog_ci",
     "CATALOG_DB_PASSWORD": secrets.token_hex(24),

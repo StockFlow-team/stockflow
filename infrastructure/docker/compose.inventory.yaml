@@ -28,6 +28,9 @@ services:
       PRODUCT_CATALOG_GRPC_PORT: 9091
       CATALOG_GRPC_TIMEOUT_MS: 2000
 
+      INVENTORY_EVENTS_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
       STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
 
       TZ: ${TZ}
@@ -40,6 +43,9 @@ services:
         condition: service_healthy
 
       product-catalog:
+        condition: service_healthy
+
+      kafka:
         condition: service_healthy
 
     networks:
