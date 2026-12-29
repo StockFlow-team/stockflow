@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "inventory.stock-changed.v1",
+  "description": "A committed stock movement, announced by Inventory Management.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "source",
+    "tenantId",
+    "correlationId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "description": "Unique event identifier. Consumers deduplicate by this value.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "inventory.stock-changed"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "description": "Creation time of the movement, in UTC with up to six fractional digits.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "source": {
+      "const": "inventory-management"
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "description": "Equal to the movement ID.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "movementId",
+        "productId",
+        "movementType",
+        "quantity",
+        "quantityAfter"
+      ],
+      "properties": {
+        "movementId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "productId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "movementType": {
+          "enum": ["IN", "OUT"]
+        },
+        "quantity": {
+          "description": "Units moved, always positive. The direction is movementType.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "quantityAfter": {
+          "description": "Stock of the product right after this movement.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        }
+      }
+    }
+  }
+}
