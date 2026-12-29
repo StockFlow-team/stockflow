@@ -12,6 +12,8 @@ import com.stockflow.contracts.catalog.v1.ProductCatalogServiceGrpc;
 import com.stockflow.contracts.catalog.v1.ValidateProductRequest;
 import com.stockflow.contracts.catalog.v1.ValidateProductResponse;
 
+import com.stockflow.inventory.adapter.out.messaging.OutboxEventPublisher;
+
 
 import io.grpc.*;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
@@ -23,7 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -789,6 +793,37 @@ class InventoryIntegrationTest {
                 .andExpect(status().isOk())
 
                 .andExpect(jsonPath("$.length()").value(3));
+    }
+
+    @Test
+    void shouldRecordEventsWithoutPublishingByDefault(
+            @Autowired ApplicationContext context,
+            @Autowired JdbcClient jdbc
+    ) throws Exception {
+
+        UUID tenantId = UUID.randomUUID();
+
+        register(
+                fullToken(tenantId),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "IN",
+                10
+        ).andExpect(status().isCreated());
+
+        assertThat(context.getBeanNamesForType(
+                OutboxEventPublisher.class
+        )).isEmpty();
+
+        assertThat(jdbc.sql("""
+                SELECT published_at IS NULL
+                FROM outbox_events
+                WHERE tenant_id = :tenantId
+                """)
+                .param("tenantId", tenantId)
+                .query(Boolean.class)
+                .list()
+        ).containsExactly(true);
     }
 
     private ResultActions register(

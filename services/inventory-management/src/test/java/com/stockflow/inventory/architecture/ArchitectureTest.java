@@ -35,6 +35,8 @@ class ArchitectureTest {
                         "jakarta.persistence..",
                         "javax.persistence..",
                         "io.github.resilience4j..",
+                        "org.springframework.kafka..",
+                        "org.apache.kafka..",
                         "com.stockflow.contracts.."
                 )
                 .because(
@@ -61,6 +63,8 @@ class ArchitectureTest {
                         "org.springframework.web..",
                         "org.springframework.security..",
                         "io.github.resilience4j..",
+                        "org.springframework.kafka..",
+                        "org.apache.kafka..",
                         "com.stockflow.contracts.."
                 )
                 .because(

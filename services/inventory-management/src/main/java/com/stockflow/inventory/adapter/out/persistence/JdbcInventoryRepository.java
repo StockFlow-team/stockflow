@@ -1,6 +1,7 @@
 
 package com.stockflow.inventory.adapter.out.persistence;
 
+import com.stockflow.inventory.adapter.out.messaging.OutboxEventWriter;
 import com.stockflow.inventory.application.port.out.InventoryRepository;
 import com.stockflow.inventory.domain.model.*;
 
@@ -22,9 +23,14 @@ public class JdbcInventoryRepository
         implements InventoryRepository {
 
     private final JdbcClient jdbc;
+    private final OutboxEventWriter outbox;
 
-    public JdbcInventoryRepository(JdbcClient jdbc) {
+    public JdbcInventoryRepository(
+            JdbcClient jdbc,
+            OutboxEventWriter outbox
+    ) {
         this.jdbc = jdbc;
+        this.outbox = outbox;
     }
 
     private static final RowMapper<InventoryItem> ITEM_MAPPER =
@@ -219,6 +225,9 @@ public class JdbcInventoryRepository
                         movement.createdAt().atOffset(ZoneOffset.UTC)
                 )
                 .update();
+
+        // Announce the movement in the same transaction.
+        outbox.append(movement);
 
         return MovementResult.created(movement);
     }
