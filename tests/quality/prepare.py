@@ -36,6 +36,8 @@ config = {
     "IDENTITY_DB_PASSWORD": secrets.token_hex(24),
     "EXPIRATION_DB_USER": "expiration_ci",
     "EXPIRATION_DB_PASSWORD": secrets.token_hex(24),
+    "MONITORING_DB_USER": "monitoring_ci",
+    "MONITORING_DB_PASSWORD": secrets.token_hex(24),
     "STOCKFLOW_LOCAL_JWT_SECRET": secret,
     "N8N_PORT": "5678",
     "N8N_ENCRYPTION_KEY": secrets.token_hex(32),
