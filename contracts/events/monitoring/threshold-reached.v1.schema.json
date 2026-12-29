@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "monitoring.threshold-reached.v1",
+  "description": "A product entered or left low stock, announced by Monitoring and Rules.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "source",
+    "tenantId",
+    "correlationId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "description": "Unique event identifier. Consumers deduplicate by this value.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "monitoring.threshold-reached"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "description": "Time at which Monitoring detected the change, in UTC with up to six fractional digits.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "source": {
+      "const": "monitoring-management"
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "description": "Copied from the stock event. For a rule or settings change, a new value shared by all events of that change.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "productId",
+        "condition",
+        "status",
+        "quantity",
+        "threshold"
+      ],
+      "properties": {
+        "productId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "condition": {
+          "const": "LOW_STOCK"
+        },
+        "status": {
+          "description": "REACHED when the product enters low stock, CLEARED when it leaves.",
+          "enum": ["REACHED", "CLEARED"]
+        },
+        "quantity": {
+          "description": "Stock of the product when the change was detected.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "threshold": {
+          "description": "Effective threshold. Stock is low when quantity <= threshold.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        }
+      }
+    }
+  }
+}

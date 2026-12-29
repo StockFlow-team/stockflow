@@ -5,14 +5,15 @@ JSON contracts of the events that StockFlow services publish on Apache Kafka.
 | Topic | Key | Owner | Contract |
 | --- | --- | --- | --- |
 | `inventory.stock-changed.v1` | `tenantId:productId` | Inventory Management (MS-04) | [Schema](inventory/stock-changed.v1.schema.json), [example](inventory/stock-changed.v1.example.json) |
+| `monitoring.threshold-reached.v1` | `tenantId:productId` | Monitoring and Rules (MS-05) | [Schema](monitoring/threshold-reached.v1.schema.json), [example](monitoring/threshold-reached.v1.example.json) |
 
 ## Delivery
 
 - Delivery is at least once. The same event can arrive more than once, always
   with the same `eventId`, so consumers must deduplicate by `eventId`.
-- Events with the same key keep the order in which their movements were
+- Events with the same key keep the order in which their changes were
   committed. There is no order between different keys.
-- An event is published only after its movement is committed. It can arrive
+- An event is published only after its change is committed. It can arrive
   late if the broker was unavailable, so use `occurredAt` for business time.
 
 ## Versioning

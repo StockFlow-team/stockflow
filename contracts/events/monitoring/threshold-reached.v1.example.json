@@ -1,0 +1,16 @@
+{
+  "eventId": "5c1f0a52-3f0e-4b52-8a0e-2f7d6c9b1e34",
+  "eventType": "monitoring.threshold-reached",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-30T15:04:05.123456Z",
+  "source": "monitoring-management",
+  "tenantId": "33333333-3333-4333-8333-333333333333",
+  "correlationId": "11111111-1111-4111-8111-111111111111",
+  "payload": {
+    "productId": "22222222-2222-4222-8222-222222222222",
+    "condition": "LOW_STOCK",
+    "status": "REACHED",
+    "quantity": 5,
+    "threshold": 10
+  }
+}
