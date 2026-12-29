@@ -1,0 +1,68 @@
+services:
+  monitoring-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${MONITORING_DB_NAME:-stockflow_monitoring}
+      POSTGRES_USER: ${MONITORING_DB_USER:-monitoring_dev}
+      POSTGRES_PASSWORD: ${MONITORING_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:${MONITORING_DB_PORT:-5437}:5432"
+    volumes:
+      - monitoring-db-data:/var/lib/postgresql/data
+    networks:
+      - monitoring-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  monitoring-management:
+    build:
+      context: ../..
+      dockerfile: services/monitoring-management/Dockerfile
+    image: stockflow/monitoring-management:0.1.0-local
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      MONITORING_HTTP_HOST: 0.0.0.0
+      MONITORING_HTTP_PORT: 8085
+      MONITORING_JDBC_URL: jdbc:postgresql://monitoring-db:5432/${MONITORING_DB_NAME:-stockflow_monitoring}
+      MONITORING_DB_USER: ${MONITORING_DB_USER:-monitoring_dev}
+      MONITORING_DB_PASSWORD: ${MONITORING_DB_PASSWORD:?Required}
+      MONITORING_EVENTS_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
+      TZ: ${TZ}
+    ports:
+      - "127.0.0.1:${MONITORING_HTTP_PORT:-8085}:8085"
+    depends_on:
+      monitoring-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - monitoring-network
+      - application-network
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+volumes:
+  monitoring-db-data:
+
+networks:
+  monitoring-network:
+    driver: bridge

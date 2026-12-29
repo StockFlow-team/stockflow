@@ -68,6 +68,25 @@ VOLUME ["/app/runtime"]
 EXPOSE 8084
 ENTRYPOINT ["/usr/local/bin/start-expiration"]
 
+FROM patched-runtime AS monitoring-management
+
+COPY --chmod=0555 <<'START' /usr/local/bin/start-monitoring
+#!/bin/sh
+set -eu
+if [ "${SPRING_PROFILES_ACTIVE:-}" = qa ]; then
+    umask 077
+    printf '%s\n' "${MONITORING_RDS_CA:?Missing RDS CA}" > /app/runtime/rds.pem
+    printf '%s\n' "${MONITORING_TLS_CA:?Missing monitoring CA}" > /app/runtime/monitoring.pem
+    exec java -Djava.io.tmpdir=/app/runtime -XX:-UsePerfData -jar /app/application.jar
+fi
+exec java -jar /app/application.jar
+START
+
+USER 10001:10001
+VOLUME ["/app/runtime"]
+EXPOSE 8085
+ENTRYPOINT ["/usr/local/bin/start-monitoring"]
+
 FROM patched-runtime AS product-catalog
 
 COPY --chmod=0555 <<'START' /usr/local/bin/start-catalog
