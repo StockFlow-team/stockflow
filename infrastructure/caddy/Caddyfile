@@ -50,6 +50,18 @@
         }
     }
 
+    # As above, the collection itself has no trailing slash.
+    handle /api/notifications* {
+        header Cache-Control "no-store"
+        route {
+            @unknown not path_regexp ^/api/notifications(/[^/]+)?$
+            respond @unknown "API endpoint not found" 404
+            uri strip_prefix /api
+            rewrite * /api/v1{uri}
+            reverse_proxy notification-management:8087
+        }
+    }
+
     handle_path /api/catalog/* {
 
         rewrite * /api/v1{uri}

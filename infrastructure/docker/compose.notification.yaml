@@ -1,0 +1,76 @@
+# Uses Mailpit from compose.yaml and RabbitMQ from compose.alert.yaml.
+services:
+  notification-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${NOTIFICATION_DB_NAME:-stockflow_notification}
+      POSTGRES_USER: ${NOTIFICATION_DB_USER:-notification_dev}
+      POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:${NOTIFICATION_DB_PORT:-5439}:5432"
+    volumes:
+      - notification-db-data:/var/lib/postgresql/data
+    networks:
+      - notification-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  notification-management:
+    build:
+      context: ../..
+      dockerfile: services/notification-management/Dockerfile
+    image: stockflow/notification-management:0.1.0-local
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      NOTIFICATION_HTTP_HOST: 0.0.0.0
+      NOTIFICATION_HTTP_PORT: 8087
+      NOTIFICATION_JDBC_URL: jdbc:postgresql://notification-db:5432/${NOTIFICATION_DB_NAME:-stockflow_notification}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_dev}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Required}
+      NOTIFICATION_EVENTS_ENABLED: "true"
+      # Mailpit keeps every email, so this stack never sends one to a real address.
+      NOTIFICATION_SMTP_HOST: mailpit
+      NOTIFICATION_SMTP_PORT: 1025
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-stockflow}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Required}
+      STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
+      TZ: ${TZ}
+    ports:
+      - "127.0.0.1:${NOTIFICATION_HTTP_PORT:-8087}:8087"
+    depends_on:
+      notification-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    networks:
+      - notification-network
+      - application-network
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8087/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+volumes:
+  notification-db-data:
+
+networks:
+  notification-network:
+    driver: bridge
