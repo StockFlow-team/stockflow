@@ -16,7 +16,9 @@ public interface MonitoringUseCase {
     void deleteRule(UUID tenant, UUID product);
     List<ProductView> products(UUID tenant, Boolean lowStock, int limit, int offset);
 
-    record StockChange(UUID eventId, UUID tenantId, UUID correlationId, UUID productId, long quantity) {}
+    /** A null product name or SKU is unknown. */
+    record StockChange(UUID eventId, UUID tenantId, UUID correlationId, UUID productId,
+                       String productName, String productSku, long quantity) {}
 
     /** The threshold is the effective one: the product rule or the tenant default. */
     record ProductView(UUID productId, long quantity, Threshold threshold, boolean lowStock, Instant updatedAt) {}

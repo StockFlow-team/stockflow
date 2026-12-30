@@ -61,6 +61,18 @@
           "type": "string",
           "format": "uuid"
         },
+        "productName": {
+          "description": "Optional. Name of the product in Product Catalog when the movement was registered. Left out when unknown.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "productSku": {
+          "description": "Optional. SKU of the product, under the same rules as productName.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
         "movementType": {
           "enum": ["IN", "OUT"]
         },

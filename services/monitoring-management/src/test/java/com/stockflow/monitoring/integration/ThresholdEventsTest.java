@@ -77,8 +77,28 @@ class ThresholdEventsTest extends MonitoringTestSupport {
         assertThat(event.get("occurredAt").asText()).endsWith("Z");
         assertThat(Instant.parse(event.get("occurredAt").asText())).isBeforeOrEqualTo(Instant.now());
         assertThat(event.get("payload")).isEqualTo(json.readTree("""
-                {"productId":"%s","condition":"LOW_STOCK","status":"REACHED","quantity":20,"threshold":20}
+                {"productId":"%s","productName":"Ground coffee 250 g","productSku":"COFFEE-250","condition":"LOW_STOCK","status":"REACHED","quantity":20,"threshold":20}
                 """.formatted(item)));
+    }
+
+    @Test
+    void acceptsEventsWithoutAUsableNameOrSku() throws Exception {
+        var old = stockEvent(5);
+        ((ObjectNode) old.get("payload")).remove(List.of("productName", "productSku"));
+        send(old);
+        var unusable = stockEvent(20);
+        ((ObjectNode) unusable.get("payload")).put("productName", "x".repeat(151)).put("productSku", "S\0");
+        send(unusable);
+        var longest = stockEvent(4);
+        ((ObjectNode) longest.get("payload")).put("productName", "x".repeat(150)).put("productSku", "S".repeat(64));
+        send(longest);
+
+        var payloads = readEvents(tenant, product, 3).stream().map(event -> event.get("payload")).toList();
+        for (var unknown : payloads.subList(0, 2)) {
+            assertThat(fields(unknown)).containsExactly("condition", "productId", "quantity", "status", "threshold");
+        }
+        assertThat(payloads.getLast().get("productName").asText()).isEqualTo("x".repeat(150));
+        assertThat(payloads.getLast().get("productSku").asText()).isEqualTo("S".repeat(64));
     }
 
     @Test

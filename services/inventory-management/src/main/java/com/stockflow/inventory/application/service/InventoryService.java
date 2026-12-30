@@ -49,12 +49,12 @@ public final class InventoryService implements InventoryUseCase {
             );
         }
 
-        boolean active = productGateway.isActive(
+        CatalogProduct product = productGateway.find(
                 tenantId,
                 command.productId()
         );
 
-        if (!active && command.type() == MovementType.IN) {
+        if (!product.active() && command.type() == MovementType.IN) {
             throw new InventoryException(
                     InventoryException.Code.INACTIVE_PRODUCT,
                     "Inactive products cannot receive new stock"
@@ -64,6 +64,7 @@ public final class InventoryService implements InventoryUseCase {
         return repository.applyMovement(
                 tenantId,
                 command,
+                product,
                 clock.instant().truncatedTo(ChronoUnit.MICROS)
         );
     }

@@ -10,6 +10,8 @@
     "alertId": "44444444-4444-4444-8444-444444444444",
     "condition": "LOW_STOCK",
     "productId": "22222222-2222-4222-8222-222222222222",
+    "productName": "Ground coffee 250 g",
+    "productSku": "COFFEE-250",
     "quantity": 5,
     "threshold": 10
   }

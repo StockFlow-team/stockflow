@@ -1,5 +1,8 @@
 package com.stockflow.inventory.adapter.out.messaging;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+import com.stockflow.inventory.domain.model.CatalogProduct;
 import com.stockflow.inventory.domain.model.StockMovement;
 
 import java.util.UUID;
@@ -20,16 +23,23 @@ record StockChangedEvent(
 
     static final String TOPIC = "inventory.stock-changed.v1";
 
+    // An unknown name or SKU is left out: the contract does not allow null.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     record Payload(
             UUID movementId,
             UUID productId,
+            String productName,
+            String productSku,
             String movementType,
             long quantity,
             long quantityAfter
     ) {
     }
 
-    static StockChangedEvent from(StockMovement movement) {
+    static StockChangedEvent from(
+            StockMovement movement,
+            CatalogProduct product
+    ) {
 
         return new StockChangedEvent(
                 UUID.randomUUID(),
@@ -42,6 +52,8 @@ record StockChangedEvent(
                 new Payload(
                         movement.movementId(),
                         movement.productId(),
+                        product.name(),
+                        product.sku(),
                         movement.type().name(),
                         movement.quantity(),
                         movement.quantityAfter()

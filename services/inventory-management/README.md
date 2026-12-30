@@ -169,6 +169,9 @@ The default gRPC timeout is 2000 milliseconds.
 | --- | --- | --- |
 | `inventory.stock-changed.v1` | `tenantId:productId` | A stock movement is committed |
 
+The event includes the product name and SKU that Product
+Catalog returned when it validated the movement.
+
 Event contracts, relative to the repository root:
 
 `contracts/events/README.md`

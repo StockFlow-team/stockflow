@@ -3,6 +3,7 @@ package com.stockflow.inventory.integration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.stockflow.inventory.application.port.out.ProductGateway;
+import com.stockflow.inventory.domain.model.CatalogProduct;
 
 import org.junit.jupiter.api.BeforeEach;
 
@@ -68,7 +69,9 @@ abstract class StockEventTestSupport {
 
     @BeforeEach
     void acceptEveryProduct() {
-        when(productGateway.isActive(any(), any())).thenReturn(true);
+        when(productGateway.find(any(), any())).thenReturn(
+                new CatalogProduct(true, "Ground coffee 250 g", "COFFEE-250")
+        );
     }
 
     ResultActions register(

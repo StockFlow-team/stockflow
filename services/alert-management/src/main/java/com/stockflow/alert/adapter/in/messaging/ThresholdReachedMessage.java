@@ -28,6 +28,8 @@ record ThresholdReachedMessage(
 ) {
     record Payload(
             @NotNull UUID productId,
+            String productName,
+            String productSku,
             @NotNull @Pattern(regexp = "LOW_STOCK") String condition,
             @NotNull @Pattern(regexp = "REACHED|CLEARED") String status,
             @NotNull @Min(0) @Max(1_000_000_000_000L) Long quantity,
@@ -42,8 +44,15 @@ record ThresholdReachedMessage(
         return year >= 0 && year <= 9999;
     }
 
+    // Only informative, so a value that cannot be stored is unknown instead of making the event invalid.
+    private static String known(String value, int maxLength) {
+        return value == null || value.isBlank() || value.length() > maxLength || value.indexOf('\0') >= 0
+                ? null : value;
+    }
+
     ThresholdChange toThresholdChange() {
         return new ThresholdChange(eventId, tenantId, correlationId, payload.productId(),
+                known(payload.productName(), 150), known(payload.productSku(), 64),
                 AlertCondition.valueOf(payload.condition()), ThresholdStatus.valueOf(payload.status()),
                 payload.quantity(), payload.threshold(), occurredAt);
     }

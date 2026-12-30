@@ -13,7 +13,8 @@
 Alert Management turns the threshold events of Monitoring into alerts that
 users can follow. It keeps one alert for each low-stock episode until the stock
 recovers, and requests one notification when the alert opens. MS-07
-Notification Delivery will send the notifications.
+[Notification Delivery](../notification-management/README.md) sends the
+notifications.
 
 ## Rules
 
@@ -68,6 +69,8 @@ notifications use RabbitMQ.
 - Each threshold event is processed in one database transaction, together with
   the notification request it may cause. The Kafka offset is committed
   afterwards.
+- A request includes the product name and SKU of its threshold event, if any.
+  Alerts do not store them.
 - Work of one tenant never overlaps, so an acknowledgement and a recovery cannot
   overwrite each other.
 - An invalid message is logged with its topic, partition and offset, and
@@ -131,8 +134,8 @@ Run the tests from `services/alert-management`. They need Docker:
 
 ## Limits
 
-- Until MS-07 exists, nothing reads `notifications.send`, so its messages stay
-  in the queue.
+- Without Notification Delivery, nothing reads `notifications.send`, so its
+  messages stay in the queue.
 - If someone deletes a queue while the service is connected, requests wait until
   the queue is declared again, which also happens when the service restarts.
 - Low stock is the only condition.

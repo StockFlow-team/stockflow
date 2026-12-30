@@ -27,7 +27,8 @@ public class JdbcMonitoringRepository implements MonitoringRepository {
             (row, index) -> new Threshold(row.getInt("low_stock_threshold"));
 
     private static final RowMapper<ProductStock> STOCK = (row, index) -> new ProductStock(
-            row.getObject("product_id", UUID.class), row.getLong("quantity"), row.getBoolean("low_stock"));
+            row.getObject("product_id", UUID.class), row.getString("product_name"), row.getString("product_sku"),
+            row.getLong("quantity"), row.getBoolean("low_stock"));
 
     private final JdbcClient jdbc;
     private final TransactionTemplate transaction;
@@ -115,7 +116,7 @@ public class JdbcMonitoringRepository implements MonitoringRepository {
     @Override
     public Optional<ProductStock> stock(UUID tenant, UUID product) {
         return jdbc.sql("""
-                SELECT product_id, quantity, low_stock FROM product_stock
+                SELECT product_id, product_name, product_sku, quantity, low_stock FROM product_stock
                 WHERE tenant_id = :tenant AND product_id = :product
                 """)
                 .param("tenant", tenant).param("product", product).query(STOCK).optional();
@@ -124,7 +125,7 @@ public class JdbcMonitoringRepository implements MonitoringRepository {
     @Override
     public List<ProductStock> stockWithoutRule(UUID tenant) {
         return jdbc.sql("""
-                SELECT product_id, quantity, low_stock FROM product_stock s
+                SELECT product_id, product_name, product_sku, quantity, low_stock FROM product_stock s
                 WHERE tenant_id = :tenant AND NOT EXISTS (
                     SELECT 1 FROM product_rules r
                     WHERE r.tenant_id = s.tenant_id AND r.product_id = s.product_id)
@@ -136,12 +137,15 @@ public class JdbcMonitoringRepository implements MonitoringRepository {
     @Override
     public void saveStock(UUID tenant, ProductStock stock, Instant now) {
         jdbc.sql("""
-                INSERT INTO product_stock (tenant_id, product_id, quantity, low_stock, updated_at)
-                VALUES (:tenant, :product, :quantity, :lowStock, :now)
+                INSERT INTO product_stock (tenant_id, product_id, product_name, product_sku, quantity, low_stock,
+                                           updated_at)
+                VALUES (:tenant, :product, :name, :sku, :quantity, :lowStock, :now)
                 ON CONFLICT (tenant_id, product_id) DO UPDATE
-                SET quantity = EXCLUDED.quantity, low_stock = EXCLUDED.low_stock, updated_at = EXCLUDED.updated_at
+                SET product_name = EXCLUDED.product_name, product_sku = EXCLUDED.product_sku,
+                    quantity = EXCLUDED.quantity, low_stock = EXCLUDED.low_stock, updated_at = EXCLUDED.updated_at
                 """)
                 .param("tenant", tenant).param("product", stock.productId())
+                .param("name", stock.name()).param("sku", stock.sku())
                 .param("quantity", stock.quantity()).param("lowStock", stock.lowStock())
                 .param("now", timestamp(now)).update();
     }

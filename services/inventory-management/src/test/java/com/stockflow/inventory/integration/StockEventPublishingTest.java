@@ -2,6 +2,8 @@ package com.stockflow.inventory.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import com.stockflow.inventory.domain.model.CatalogProduct;
+
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -26,6 +28,8 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -97,10 +101,36 @@ class StockEventPublishingTest extends StockEventTestSupport {
                 .isEqualTo(movementId.toString());
         assertThat(payload.get("productId").asText())
                 .isEqualTo(productId.toString());
+        assertThat(payload.get("productName").asText())
+                .isEqualTo("Ground coffee 250 g");
+        assertThat(payload.get("productSku").asText())
+                .isEqualTo("COFFEE-250");
         assertThat(payload.get("movementType").asText()).isEqualTo("IN");
         assertThat(payload.get("quantity").isIntegralNumber()).isTrue();
         assertThat(payload.get("quantity").asLong()).isEqualTo(20);
         assertThat(payload.get("quantityAfter").asLong()).isEqualTo(20);
+    }
+
+    @Test
+    void shouldPublishWithoutAnUnknownNameOrSku() throws Exception {
+
+        UUID tenantId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        // An empty string is how gRPC answers an absent value.
+        when(productGateway.find(any(), any())).thenReturn(
+                new CatalogProduct(true, "x".repeat(151), "")
+        );
+
+        register(tenantId, UUID.randomUUID(), productId, "IN", 20)
+                .andExpect(status().isCreated());
+
+        assertThat(fields(readEvents(tenantId, productId, 1)
+                .getFirst().get("payload")))
+                .containsExactly(
+                        "movementId", "movementType", "productId",
+                        "quantity", "quantityAfter"
+                );
     }
 
     @Test

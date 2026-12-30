@@ -84,6 +84,7 @@ public class JdbcInventoryRepository
     public MovementResult applyMovement(
             UUID tenantId,
             MovementCommand command,
+            CatalogProduct product,
             Instant now
     ) {
 
@@ -227,7 +228,7 @@ public class JdbcInventoryRepository
                 .update();
 
         // Announce the movement in the same transaction.
-        outbox.append(movement);
+        outbox.append(movement, product);
 
         return MovementResult.created(movement);
     }

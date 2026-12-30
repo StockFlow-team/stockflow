@@ -57,6 +57,18 @@
           "type": "string",
           "format": "uuid"
         },
+        "productName": {
+          "description": "Optional. Last product name that a stock event carried. Left out when unknown.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "productSku": {
+          "description": "Optional. SKU of the product, under the same rules as productName.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
         "condition": {
           "const": "LOW_STOCK"
         },

@@ -1,5 +1,6 @@
 package com.stockflow.inventory.application.port.out;
 
+import com.stockflow.inventory.domain.model.CatalogProduct;
 import com.stockflow.inventory.domain.model.InventoryItem;
 import com.stockflow.inventory.domain.model.MovementCommand;
 import com.stockflow.inventory.domain.model.MovementResult;
@@ -20,6 +21,7 @@ public interface InventoryRepository {
     MovementResult applyMovement(
             UUID tenantId,
             MovementCommand command,
+            CatalogProduct product,
             Instant now
     );
 

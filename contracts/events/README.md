@@ -7,6 +7,10 @@ JSON contracts of the events that StockFlow services publish on Apache Kafka.
 | `inventory.stock-changed.v1` | `tenantId:productId` | Inventory Management (MS-04) | [Schema](inventory/stock-changed.v1.schema.json), [example](inventory/stock-changed.v1.example.json) |
 | `monitoring.threshold-reached.v1` | `tenantId:productId` | Monitoring and Rules (MS-05) | [Schema](monitoring/threshold-reached.v1.schema.json), [example](monitoring/threshold-reached.v1.example.json) |
 
+In both events, `productName` and `productSku` are optional, and are left out when
+unknown. Consumers treat a value that is too long as unknown instead of skipping
+the event.
+
 ## Delivery
 
 - Delivery is at least once. The same event can arrive more than once, always

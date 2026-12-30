@@ -1,0 +1,48 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${NOTIFICATION_DB_HOST}:5432/stockflow_notification?sslmode=verify-full&sslrootcert=/app/runtime/rds.pem
+    username: stockflow_notification_app
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 4
+  flyway:
+    enabled: true
+    user: stockflow_notification_migrator
+    password: ${NOTIFICATION_MIGRATION_PASSWORD}
+  ssl:
+    bundle:
+      pem:
+        notification:
+          keystore:
+            certificate: ${NOTIFICATION_TLS_CERTIFICATE}
+            private-key: ${NOTIFICATION_TLS_KEY}
+  # These two have no default here, and the connection is always encrypted.
+  mail:
+    host: ${NOTIFICATION_SMTP_HOST}
+    properties:
+      "[mail.smtp.starttls.enable]": true
+      "[mail.smtp.starttls.required]": true
+
+server:
+  address: 0.0.0.0
+  ssl:
+    enabled: true
+    bundle: notification
+    enabled-protocols: TLSv1.2,TLSv1.3
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+
+stockflow:
+  email:
+    sender: ${NOTIFICATION_EMAIL_SENDER}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

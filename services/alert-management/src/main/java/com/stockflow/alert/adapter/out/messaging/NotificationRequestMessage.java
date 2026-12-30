@@ -1,5 +1,6 @@
 package com.stockflow.alert.adapter.out.messaging;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.stockflow.alert.domain.model.Alert;
 
 import java.util.UUID;
@@ -8,12 +9,15 @@ import java.util.UUID;
 record NotificationRequestMessage(UUID messageId, String messageType, int schemaVersion, String occurredAt,
                                   String source, UUID tenantId, UUID correlationId, Payload payload) {
 
-    record Payload(UUID alertId, String condition, UUID productId, long quantity, int threshold) {}
+    // An unknown name or SKU is left out: the contract does not allow null.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Payload(UUID alertId, String condition, UUID productId, String productName, String productSku,
+                   long quantity, int threshold) {}
 
-    static NotificationRequestMessage from(Alert alert, UUID correlationId) {
+    static NotificationRequestMessage from(Alert alert, String productName, String productSku, UUID correlationId) {
         return new NotificationRequestMessage(UUID.randomUUID(), "notifications.send", 1,
                 alert.openedAt().toString(), "alert-management", alert.tenantId(), correlationId,
                 new Payload(alert.id(), alert.condition().name(), alert.productId(),
-                        alert.quantity(), alert.threshold()));
+                        productName, productSku, alert.quantity(), alert.threshold()));
     }
 }

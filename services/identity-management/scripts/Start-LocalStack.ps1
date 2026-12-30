@@ -1,7 +1,8 @@
-# Start the isolated development stack, optionally including Expiration, Monitoring and Alerts.
+# Start the isolated development stack, optionally including Expiration, Monitoring, Alerts and Notifications.
 # -WithAlerts also starts Monitoring, which publishes the events that open alerts.
+# -WithNotifications also starts Alerts, which requests the notifications, and Mailpit, which receives them.
 [CmdletBinding()]
-param([switch]$WithExpiration, [switch]$WithMonitoring, [switch]$WithAlerts)
+param([switch]$WithExpiration, [switch]$WithMonitoring, [switch]$WithAlerts, [switch]$WithNotifications)
 
 $ErrorActionPreference = 'Stop'
 $dockerDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\infrastructure\docker')).Path
@@ -27,6 +28,8 @@ if (-not (Test-Path -LiteralPath $localFile)) {
         PRODUCT_CATALOG_HTTP_PORT = '18081'
         PRODUCT_CATALOG_GRPC_PORT = '19091'
         INVENTORY_HTTP_PORT = '18082'
+        MAILPIT_SMTP_PORT = '11025'
+        MAILPIT_HTTP_PORT = '18025'
     }
     $lines = foreach ($line in Get-Content -LiteralPath (Join-Path $dockerDir '.env.example')) {
         if ($line -notmatch '^([A-Z0-9_]+)=(.*)$') { continue }
@@ -45,6 +48,16 @@ if (-not (Test-Path -LiteralPath $localFile)) {
     }
 }
 
+# Files created before STF-45 hold the Mailpit ports of the default stack, which can run at the same time.
+if ($WithNotifications) {
+    $text = [IO.File]::ReadAllText($localFile)
+    $updated = $text -replace '(?m)^MAILPIT_SMTP_PORT=1025(?=\r?$)', 'MAILPIT_SMTP_PORT=11025' `
+        -replace '(?m)^MAILPIT_HTTP_PORT=8025(?=\r?$)', 'MAILPIT_HTTP_PORT=18025'
+    if ($updated -cne $text) {
+        [IO.File]::WriteAllText($localFile, $updated, [Text.UTF8Encoding]::new($false))
+    }
+}
+
 $compose = @(
     'compose', '-p', 'stockflow-stf38', '--env-file', $localFile,
     '-f', 'compose.yaml', '-f', 'compose.catalog.yaml',
@@ -54,8 +67,10 @@ $compose = @(
 $services = @('product-catalog', 'inventory-management', 'identity-management')
 $optional = @()
 if ($WithExpiration) { $optional += 'expiration' }
+if ($WithNotifications) { $WithAlerts = $true }
 if ($WithMonitoring -or $WithAlerts) { $optional += 'monitoring' }
 if ($WithAlerts) { $optional += 'alert' }
+if ($WithNotifications) { $optional += 'notification' }
 foreach ($name in $optional) {
     # Preserve all existing credentials when upgrading the STF-38 stack.
     $variables = @("$($name.ToUpperInvariant())_DB_PASSWORD")

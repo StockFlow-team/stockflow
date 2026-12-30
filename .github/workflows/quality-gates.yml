@@ -42,6 +42,7 @@ jobs:
           - expiration-management
           - monitoring-management
           - alert-management
+          - notification-management
 
     steps:
       - name: Checkout source
@@ -264,7 +265,7 @@ jobs:
             test -s index.html
           )
 
-          for SERVICE in product-catalog inventory-management identity-management expiration-management monitoring-management alert-management; do
+          for SERVICE in product-catalog inventory-management identity-management expiration-management monitoring-management alert-management notification-management; do
 
             ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
 
@@ -287,7 +288,7 @@ jobs:
       - name: Package backend container images
         shell: bash
         run: |
-          for SERVICE in product-catalog inventory-management identity-management expiration-management monitoring-management alert-management; do
+          for SERVICE in product-catalog inventory-management identity-management expiration-management monitoring-management alert-management notification-management; do
 
             ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
 
@@ -304,7 +305,7 @@ jobs:
       - name: Verify packaged container artifacts
         shell: bash
         run: |
-          for SERVICE in product-catalog inventory-management identity-management expiration-management monitoring-management alert-management; do
+          for SERVICE in product-catalog inventory-management identity-management expiration-management monitoring-management alert-management notification-management; do
 
             ARTIFACT="$RUNNER_TEMP/stockflow-artifacts/backend-$SERVICE-build"
 
@@ -333,7 +334,7 @@ jobs:
           docker compose --env-file "$CI_ENV_FILE" \
             -f compose.yaml -f compose.catalog.yaml -f compose.inventory.yaml \
             -f compose.identity.yaml -f compose.expiration.yaml -f compose.monitoring.yaml \
-            -f compose.alert.yaml -f compose.deploy.yaml config --quiet
+            -f compose.alert.yaml -f compose.notification.yaml -f compose.deploy.yaml config --quiet
 
       - name: Start isolated application stack
         working-directory: infrastructure/docker
@@ -347,6 +348,7 @@ jobs:
             -f compose.expiration.yaml \
             -f compose.monitoring.yaml \
             -f compose.alert.yaml \
+            -f compose.notification.yaml \
             -f compose.deploy.yaml \
             up -d --no-build --pull missing \
             --wait --wait-timeout 300
@@ -367,6 +369,9 @@ jobs:
 
       - name: Verify alerts and their acknowledgement
         run: python3 tests/quality/alerts.py
+
+      - name: Verify notification delivery by email
+        run: python3 tests/quality/notifications.py
 
       - name: Gate 3 - Functional and Authorization
         run: |
@@ -582,6 +587,7 @@ jobs:
               -f compose.expiration.yaml \
               -f compose.monitoring.yaml \
               -f compose.alert.yaml \
+              -f compose.notification.yaml \
               -f compose.deploy.yaml \
               ps -a
           fi
@@ -600,6 +606,7 @@ jobs:
               -f compose.expiration.yaml \
               -f compose.monitoring.yaml \
               -f compose.alert.yaml \
+              -f compose.notification.yaml \
               -f compose.deploy.yaml \
               down -v --remove-orphans
 
