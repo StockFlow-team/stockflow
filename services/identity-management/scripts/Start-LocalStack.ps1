@@ -1,8 +1,11 @@
-# Start the isolated development stack, optionally including Expiration, Monitoring, Alerts and Notifications.
+# Start the isolated development stack, optionally including Expiration, Monitoring, Alerts, Notifications
+# and Replenishment.
 # -WithAlerts also starts Monitoring, which publishes the events that open alerts.
 # -WithNotifications also starts Alerts, which requests the notifications, and Mailpit, which receives them.
+# -WithReplenishment also starts Monitoring, which publishes the events that open suggestions.
 [CmdletBinding()]
-param([switch]$WithExpiration, [switch]$WithMonitoring, [switch]$WithAlerts, [switch]$WithNotifications)
+param([switch]$WithExpiration, [switch]$WithMonitoring, [switch]$WithAlerts, [switch]$WithNotifications,
+    [switch]$WithReplenishment)
 
 $ErrorActionPreference = 'Stop'
 $dockerDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\infrastructure\docker')).Path
@@ -68,9 +71,10 @@ $services = @('product-catalog', 'inventory-management', 'identity-management')
 $optional = @()
 if ($WithExpiration) { $optional += 'expiration' }
 if ($WithNotifications) { $WithAlerts = $true }
-if ($WithMonitoring -or $WithAlerts) { $optional += 'monitoring' }
+if ($WithMonitoring -or $WithAlerts -or $WithReplenishment) { $optional += 'monitoring' }
 if ($WithAlerts) { $optional += 'alert' }
 if ($WithNotifications) { $optional += 'notification' }
+if ($WithReplenishment) { $optional += 'replenishment' }
 foreach ($name in $optional) {
     # Preserve all existing credentials when upgrading the STF-38 stack.
     $variables = @("$($name.ToUpperInvariant())_DB_PASSWORD")

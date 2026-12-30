@@ -38,6 +38,16 @@
         }
     }
 
+    handle_path /api/replenishment/* {
+        header Cache-Control "no-store"
+        route {
+            @unknown not path /settings /targets /targets/* /suggestions /suggestions/*
+            respond @unknown "API endpoint not found" 404
+            rewrite * /api/v1/replenishment{uri}
+            reverse_proxy replenishment-management:8088
+        }
+    }
+
     # The collection itself has no trailing slash, so handle_path /api/alerts/* cannot match it.
     handle /api/alerts* {
         header Cache-Control "no-store"

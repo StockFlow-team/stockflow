@@ -43,6 +43,8 @@ config = {
     "ALERT_DB_PASSWORD": secrets.token_hex(24),
     "NOTIFICATION_DB_USER": "notification_ci",
     "NOTIFICATION_DB_PASSWORD": secrets.token_hex(24),
+    "REPLENISHMENT_DB_USER": "replenishment_ci",
+    "REPLENISHMENT_DB_PASSWORD": secrets.token_hex(24),
     "RABBITMQ_USER": "stockflow_ci",
     "RABBITMQ_PASSWORD": secrets.token_hex(24),
     "STOCKFLOW_LOCAL_JWT_SECRET": secret,
