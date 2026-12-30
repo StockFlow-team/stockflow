@@ -41,6 +41,8 @@ config = {
     "MONITORING_DB_PASSWORD": secrets.token_hex(24),
     "ALERT_DB_USER": "alert_ci",
     "ALERT_DB_PASSWORD": secrets.token_hex(24),
+    "NOTIFICATION_DB_USER": "notification_ci",
+    "NOTIFICATION_DB_PASSWORD": secrets.token_hex(24),
     "RABBITMQ_USER": "stockflow_ci",
     "RABBITMQ_PASSWORD": secrets.token_hex(24),
     "STOCKFLOW_LOCAL_JWT_SECRET": secret,
