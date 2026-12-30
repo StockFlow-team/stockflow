@@ -1,0 +1,104 @@
+spring:
+  application:
+    name: notification-management
+
+  datasource:
+    url: ${NOTIFICATION_JDBC_URL:jdbc:postgresql://127.0.0.1:5439/stockflow_notification}
+    username: ${NOTIFICATION_DB_USER:notification_dev}
+    password: ${NOTIFICATION_DB_PASSWORD}
+
+    hikari:
+      pool-name: notification-connection-pool
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    clean-disabled: true
+
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:stockflow}
+    password: ${RABBITMQ_PASSWORD:}
+    # A lost broker is noticed quickly, and no call waits for minutes.
+    requested-heartbeat: 10s
+    connection-timeout: 3s
+    channel-rpc-timeout: 5s
+
+  mail:
+    host: ${NOTIFICATION_SMTP_HOST:127.0.0.1}
+    port: ${NOTIFICATION_SMTP_PORT:1025}
+    username: ${NOTIFICATION_SMTP_USER:}
+    password: ${NOTIFICATION_SMTP_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      "[mail.smtp.connectiontimeout]": 5000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+      # Required too: without it, a server that does not offer TLS would get the credentials in clear text.
+      "[mail.smtp.starttls.enable]": ${NOTIFICATION_SMTP_STARTTLS:false}
+      "[mail.smtp.starttls.required]": ${NOTIFICATION_SMTP_STARTTLS:false}
+      "[mail.smtp.ssl.checkserveridentity]": true
+      # The email is already accepted when the session ends, so its last answer does not matter.
+      "[mail.smtp.quitwait]": false
+
+server:
+  address: ${NOTIFICATION_HTTP_HOST:127.0.0.1}
+  port: ${NOTIFICATION_HTTP_PORT:8087}
+
+  error:
+    include-message: never
+    include-stacktrace: never
+
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+  # The service stays healthy without its broker and its SMTP server.
+  health:
+    rabbit:
+      enabled: false
+    mail:
+      enabled: false
+
+stockflow:
+  events:
+    enabled: ${NOTIFICATION_EVENTS_ENABLED:false}
+
+  delivery:
+    # Waits between attempts, so the number of attempts is one more.
+    retry-delays: ${NOTIFICATION_RETRY_DELAYS:2s,5s,10s,20s}
+    # Wait before a message that met a database failure returns to the queue.
+    requeue-delay: ${NOTIFICATION_REQUEUE_DELAY:5s}
+
+  email:
+    sender: ${NOTIFICATION_EMAIL_SENDER:notifications@stockflow.local}
+
+  security:
+    local-jwt-secret: ${STOCKFLOW_LOCAL_JWT_SECRET:}
+
+logging:
+  level:
+    root: INFO
+    com.stockflow.notification: INFO
+    # It announces every connection attempt during an outage.
+    org.springframework.amqp.rabbit.connection.CachingConnectionFactory: WARN
