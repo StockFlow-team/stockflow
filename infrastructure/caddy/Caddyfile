@@ -28,6 +28,16 @@
         }
     }
 
+    handle_path /api/monitoring/* {
+        header Cache-Control "no-store"
+        route {
+            @unknown not path /settings /rules /rules/* /products
+            respond @unknown "API endpoint not found" 404
+            rewrite * /api/v1/monitoring{uri}
+            reverse_proxy monitoring-management:8085
+        }
+    }
+
     handle_path /api/catalog/* {
 
         rewrite * /api/v1{uri}

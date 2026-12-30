@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${MONITORING_DB_HOST}:5432/stockflow_monitoring?sslmode=verify-full&sslrootcert=/app/runtime/rds.pem
+    username: stockflow_monitoring_app
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 4
+  flyway:
+    enabled: true
+    user: stockflow_monitoring_migrator
+    password: ${MONITORING_MIGRATION_PASSWORD}
+  ssl:
+    bundle:
+      pem:
+        monitoring:
+          keystore:
+            certificate: ${MONITORING_TLS_CERTIFICATE}
+            private-key: ${MONITORING_TLS_KEY}
+
+server:
+  address: 0.0.0.0
+  ssl:
+    enabled: true
+    bundle: monitoring
+    enabled-protocols: TLSv1.2,TLSv1.3
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

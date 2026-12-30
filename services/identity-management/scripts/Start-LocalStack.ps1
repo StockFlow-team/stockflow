@@ -1,6 +1,6 @@
-# Start the isolated development stack, optionally including Expiration.
+# Start the isolated development stack, optionally including Expiration and Monitoring.
 [CmdletBinding()]
-param([switch]$WithExpiration)
+param([switch]$WithExpiration, [switch]$WithMonitoring)
 
 $ErrorActionPreference = 'Stop'
 $dockerDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\infrastructure\docker')).Path
@@ -51,14 +51,18 @@ $compose = @(
 )
 
 $services = @('product-catalog', 'inventory-management', 'identity-management')
-if ($WithExpiration) {
+$optional = @()
+if ($WithExpiration) { $optional += 'expiration' }
+if ($WithMonitoring) { $optional += 'monitoring' }
+foreach ($name in $optional) {
     # Preserve all existing credentials when upgrading the STF-38 stack.
-    if (-not (Select-String -LiteralPath $localFile -Pattern '^EXPIRATION_DB_PASSWORD=' -Quiet)) {
-        $entry = "`nEXPIRATION_DB_PASSWORD=$(New-DevelopmentSecret)`n"
+    $variable = "$($name.ToUpperInvariant())_DB_PASSWORD"
+    if (-not (Select-String -LiteralPath $localFile -Pattern "^$variable=" -Quiet)) {
+        $entry = "`n$variable=$(New-DevelopmentSecret)`n"
         [IO.File]::AppendAllText($localFile, $entry, [Text.UTF8Encoding]::new($false))
     }
-    $compose += @('-f', 'compose.expiration.yaml')
-    $services += 'expiration-management'
+    $compose += @('-f', "compose.$name.yaml")
+    $services += "$name-management"
 }
 
 # Shell variables have higher precedence than --env-file in Docker Compose.

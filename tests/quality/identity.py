@@ -11,8 +11,8 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def request(port, path, expected, *, body=None, token=None):
-    method = "GET" if body is None else "POST"
+def request(port, path, expected, *, body=None, token=None, method=None):
+    method = method or ("GET" if body is None else "POST")
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
