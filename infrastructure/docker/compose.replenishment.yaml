@@ -1,0 +1,68 @@
+services:
+  replenishment-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${REPLENISHMENT_DB_NAME:-stockflow_replenishment}
+      POSTGRES_USER: ${REPLENISHMENT_DB_USER:-replenishment_dev}
+      POSTGRES_PASSWORD: ${REPLENISHMENT_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:${REPLENISHMENT_DB_PORT:-5440}:5432"
+    volumes:
+      - replenishment-db-data:/var/lib/postgresql/data
+    networks:
+      - replenishment-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  replenishment-management:
+    build:
+      context: ../..
+      dockerfile: services/replenishment-management/Dockerfile
+    image: stockflow/replenishment-management:0.1.0-local
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      REPLENISHMENT_HTTP_HOST: 0.0.0.0
+      REPLENISHMENT_HTTP_PORT: 8088
+      REPLENISHMENT_JDBC_URL: jdbc:postgresql://replenishment-db:5432/${REPLENISHMENT_DB_NAME:-stockflow_replenishment}
+      REPLENISHMENT_DB_USER: ${REPLENISHMENT_DB_USER:-replenishment_dev}
+      REPLENISHMENT_DB_PASSWORD: ${REPLENISHMENT_DB_PASSWORD:?Required}
+      REPLENISHMENT_EVENTS_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
+      TZ: ${TZ}
+    ports:
+      - "127.0.0.1:${REPLENISHMENT_HTTP_PORT:-8088}:8088"
+    depends_on:
+      replenishment-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    networks:
+      - replenishment-network
+      - application-network
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8088/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+volumes:
+  replenishment-db-data:
+
+networks:
+  replenishment-network:
+    driver: bridge
