@@ -3,6 +3,7 @@ package com.stockflow.inventory.adapter.out.messaging;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import com.stockflow.inventory.domain.model.CatalogProduct;
 import com.stockflow.inventory.domain.model.StockMovement;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -28,9 +29,9 @@ public class OutboxEventWriter {
 
     // MANDATORY: the event must commit or roll back with its movement.
     @Transactional(propagation = Propagation.MANDATORY)
-    public void append(StockMovement movement) {
+    public void append(StockMovement movement, CatalogProduct product) {
 
-        StockChangedEvent event = StockChangedEvent.from(movement);
+        StockChangedEvent event = StockChangedEvent.from(movement, product);
 
         jdbc.sql("""
                 INSERT INTO outbox_events (

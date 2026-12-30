@@ -35,7 +35,8 @@ public class MonitoringService implements MonitoringUseCase {
 
             var stock = repository.stock(tenant, product)
                     .map(known -> known.withQuantity(change.quantity()))
-                    .orElseGet(() -> ProductStock.firstSeen(product, change.quantity()));
+                    .orElseGet(() -> ProductStock.firstSeen(product, change.quantity()))
+                    .withKnownNames(change.productName(), change.productSku());
             repository.saveStock(tenant, stock, now);
 
             var threshold = repository.rule(tenant, product).orElseGet(() -> settings(tenant));
@@ -100,8 +101,8 @@ public class MonitoringService implements MonitoringUseCase {
     private void evaluate(UUID tenant, ProductStock stock, Threshold threshold, UUID correlation, Instant now) {
         stock.crossing(threshold).ifPresent(status -> {
             repository.saveStock(tenant, stock.withStatus(status), now);
-            events.append(new ThresholdCrossing(tenant, stock.productId(), status, stock.quantity(),
-                    threshold, correlation, now));
+            events.append(new ThresholdCrossing(tenant, stock.productId(), stock.name(), stock.sku(), status,
+                    stock.quantity(), threshold, correlation, now));
         });
     }
 

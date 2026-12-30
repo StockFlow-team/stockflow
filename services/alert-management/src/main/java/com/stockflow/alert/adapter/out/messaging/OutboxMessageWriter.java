@@ -27,8 +27,8 @@ public class OutboxMessageWriter implements NotificationRequests {
     // MANDATORY: the request must commit or roll back with the alert.
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void append(Alert alert, UUID correlationId, Instant now) {
-        var message = NotificationRequestMessage.from(alert, correlationId);
+    public void append(Alert alert, String productName, String productSku, UUID correlationId, Instant now) {
+        var message = NotificationRequestMessage.from(alert, productName, productSku, correlationId);
         jdbc.sql("""
                 INSERT INTO outbox_messages (message_id, tenant_id, queue, payload, created_at)
                 VALUES (:message, :tenant, :queue, CAST(:payload AS JSONB), :now)

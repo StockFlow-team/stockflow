@@ -6,6 +6,7 @@ import com.stockflow.contracts.catalog.v1.ValidateProductRequest;
 import com.stockflow.inventory.application.port.out.ProductGateway;
 import com.stockflow.inventory.configuration.JwtIdentity;
 import com.stockflow.inventory.domain.exception.InventoryException;
+import com.stockflow.inventory.domain.model.CatalogProduct;
 
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -68,7 +69,7 @@ public class GrpcProductGateway implements ProductGateway {
     }
 
     @Override
-    public boolean isActive(
+    public CatalogProduct find(
             UUID tenantId,
             UUID productId
     ) {
@@ -142,7 +143,7 @@ public class GrpcProductGateway implements ProductGateway {
         }
     }
 
-    private boolean validateProduct(
+    private CatalogProduct validateProduct(
             ValidateProductRequest request,
             Metadata metadata,
             UUID expectedProductId
@@ -173,7 +174,11 @@ public class GrpcProductGateway implements ProductGateway {
             );
         }
 
-        return response.getActive();
+        return new CatalogProduct(
+                response.getActive(),
+                response.getName(),
+                response.getSku()
+        );
     }
 
     private RuntimeException mapGrpcFailure(

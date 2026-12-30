@@ -25,12 +25,21 @@ record StockChangedMessage(
     record Payload(
             @NotNull UUID movementId,
             @NotNull UUID productId,
+            String productName,
+            String productSku,
             @NotNull @Pattern(regexp = "IN|OUT") String movementType,
             @NotNull @Min(1) @Max(1_000_000_000L) Long quantity,
             @NotNull @Min(0) @Max(1_000_000_000_000L) Long quantityAfter
     ) {}
 
+    // Only informative, so a value that cannot be stored is unknown instead of making the event invalid.
+    private static String known(String value, int maxLength) {
+        return value == null || value.isBlank() || value.length() > maxLength || value.indexOf('\0') >= 0
+                ? null : value;
+    }
+
     StockChange toStockChange() {
-        return new StockChange(eventId, tenantId, correlationId, payload.productId(), payload.quantityAfter());
+        return new StockChange(eventId, tenantId, correlationId, payload.productId(),
+                known(payload.productName(), 150), known(payload.productSku(), 64), payload.quantityAfter());
     }
 }

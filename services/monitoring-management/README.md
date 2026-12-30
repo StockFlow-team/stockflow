@@ -13,7 +13,7 @@
 Monitoring follows the stock of each product through the events of Inventory
 Management, compares it with a threshold that the tenant manages, and announces
 when a product enters or leaves low stock. Inventory remains the owner of stock.
-MS-06 Alert Management will consume the announcements.
+MS-06 Alert Management consumes the announcements.
 
 ## Rules
 
@@ -61,6 +61,8 @@ versioning.
 
 - Each stock event is processed in one database transaction, together with the
   event it may cause. The Kafka offset is committed afterwards.
+- The last known name and SKU of each product are stored and included in the
+  announcements. A stock event without them keeps the known values.
 - Work of one tenant never overlaps, so a rule change and a stock event cannot
   overwrite each other.
 - An invalid message is logged with its topic, partition and offset, and

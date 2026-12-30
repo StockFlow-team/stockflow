@@ -43,6 +43,15 @@ class ProductStockTest {
     }
 
     @Test
+    void anUnknownNameOrSkuKeepsTheKnownOne() {
+        var known = ProductStock.firstSeen(PRODUCT, 5).withKnownNames("Coffee", "C-1");
+        assertThat(known.withKnownNames(null, null)).isEqualTo(known);
+        assertThat(known.withKnownNames("Tea", null)).isEqualTo(new ProductStock(PRODUCT, "Tea", "C-1", 5, false));
+        assertThat(known.withQuantity(20).withStatus(REACHED))
+                .isEqualTo(new ProductStock(PRODUCT, "Coffee", "C-1", 20, true));
+    }
+
+    @Test
     void crossesOnlyWhenTheStateChanges() {
         var low = ProductStock.firstSeen(PRODUCT, 5).withStatus(REACHED);
         assertThat(low.withQuantity(4).crossing(TEN)).isEmpty();

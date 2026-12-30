@@ -18,9 +18,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class InventoryServiceTest {
+
+    private static final CatalogProduct PRODUCT =
+            new CatalogProduct(true, "Coffee", "COFFEE-1");
 
     private InventoryRepository repository;
     private ProductGateway productGateway;
@@ -74,10 +78,10 @@ class InventoryServiceTest {
         when(repository.findMovement(tenantId, movementId))
                 .thenReturn(Optional.empty());
 
-        when(productGateway.isActive(tenantId, productId))
-                .thenReturn(true);
+        when(productGateway.find(tenantId, productId))
+                .thenReturn(PRODUCT);
 
-        when(repository.applyMovement(tenantId, command, now))
+        when(repository.applyMovement(tenantId, command, PRODUCT, now))
                 .thenReturn(
                         MovementResult.created(originalMovement())
                 );
@@ -95,10 +99,10 @@ class InventoryServiceTest {
                 .findMovement(tenantId, movementId);
 
         order.verify(productGateway)
-                .isActive(tenantId, productId);
+                .find(tenantId, productId);
 
         order.verify(repository)
-                .applyMovement(tenantId, command, now);
+                .applyMovement(tenantId, command, PRODUCT, now);
     }
 
     @Test
@@ -115,7 +119,7 @@ class InventoryServiceTest {
         verifyNoInteractions(productGateway);
 
         verify(repository, never())
-                .applyMovement(tenantId, command, now);
+                .applyMovement(any(), any(), any(), any());
     }
 
     @Test
@@ -146,8 +150,8 @@ class InventoryServiceTest {
         when(repository.findMovement(tenantId, movementId))
                 .thenReturn(Optional.empty());
 
-        when(productGateway.isActive(tenantId, productId))
-                .thenReturn(false);
+        when(productGateway.find(tenantId, productId))
+                .thenReturn(new CatalogProduct(false, null, null));
 
         assertThatThrownBy(() ->
                 service.register(tenantId, command)
@@ -156,7 +160,7 @@ class InventoryServiceTest {
                 .hasMessageContaining("Inactive products");
 
         verify(repository, never())
-                .applyMovement(tenantId, command, now);
+                .applyMovement(any(), any(), any(), any());
     }
 
     @Test
@@ -165,7 +169,7 @@ class InventoryServiceTest {
         when(repository.findMovement(tenantId, movementId))
                 .thenReturn(Optional.empty());
 
-        when(productGateway.isActive(tenantId, productId))
+        when(productGateway.find(tenantId, productId))
                 .thenThrow(
                         new InventoryException(
                                 InventoryException.Code.CATALOG_UNAVAILABLE,
@@ -178,7 +182,7 @@ class InventoryServiceTest {
         ).isInstanceOf(InventoryException.class);
 
         verify(repository, never())
-                .applyMovement(tenantId, command, now);
+                .applyMovement(any(), any(), any(), any());
     }
 
     @Test

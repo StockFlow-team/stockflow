@@ -100,6 +100,22 @@ class AlertEventsTest extends AlertTestSupport {
     }
 
     @Test
+    void acceptsEventsWithoutAUsableNameOrSku() throws Exception {
+        var old = event("REACHED", 5);
+        ((ObjectNode) old.get("payload")).remove(List.of("productName", "productSku"));
+        send(old);
+        send(event("CLEARED", 20));
+        var unusable = event("REACHED", 4);
+        ((ObjectNode) unusable.get("payload")).put("productName", "x".repeat(151)).put("productSku", "S\0");
+        send(unusable);
+
+        for (var message : receive(tenant, 2)) {
+            assertThat(fields(json.readTree(message.getBody()).get("payload")))
+                    .containsExactly("alertId", "condition", "productId", "quantity", "threshold");
+        }
+    }
+
+    @Test
     void keepsOneAlertPerEpisode() throws Exception {
         send(event("REACHED", 5));
         send(event("REACHED", 4));

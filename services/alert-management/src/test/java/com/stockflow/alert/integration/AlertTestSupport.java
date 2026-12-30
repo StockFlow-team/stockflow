@@ -80,7 +80,7 @@ abstract class AlertTestSupport {
 
     void change(UUID owner, UUID item, ThresholdStatus status, int quantity) {
         service.thresholdChanged(new ThresholdChange(UUID.randomUUID(), owner, UUID.randomUUID(), item,
-                AlertCondition.LOW_STOCK, status, quantity, 10, Instant.now()));
+                null, null, AlertCondition.LOW_STOCK, status, quantity, 10, Instant.now()));
     }
 
     /** Newest first, for example "OPEN 5". */

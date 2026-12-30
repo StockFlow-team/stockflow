@@ -74,7 +74,7 @@ public class AlertService implements AlertUseCase {
         var alert = Alert.open(change.tenantId(), change.productId(), change.condition(),
                 change.quantity(), change.threshold(), toMicros(change.occurredAt()), now);
         repository.insert(alert);
-        notifications.append(alert, change.correlationId(), now);
+        notifications.append(alert, change.productName(), change.productSku(), change.correlationId(), now);
     }
 
     private Instant now() {

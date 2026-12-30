@@ -18,8 +18,10 @@ public interface AlertUseCase {
     Alert alert(UUID tenant, UUID id);
     Alert acknowledge(UUID tenant, UUID id, String user);
 
-    record ThresholdChange(UUID eventId, UUID tenantId, UUID correlationId, UUID productId, AlertCondition condition,
-                           ThresholdStatus status, long quantity, int threshold, Instant occurredAt) {}
+    /** A null product name or SKU is unknown. */
+    record ThresholdChange(UUID eventId, UUID tenantId, UUID correlationId, UUID productId, String productName,
+                           String productSku, AlertCondition condition, ThresholdStatus status, long quantity,
+                           int threshold, Instant occurredAt) {}
 
     record Summary(long open, long acknowledged, long resolved) {}
 }

@@ -25,7 +25,11 @@ class MonitoringApiTest extends MonitoringTestSupport {
     @Autowired ApplicationContext context;
 
     private void stock(UUID owner, UUID item, long quantity) {
-        service.stockChanged(new StockChange(UUID.randomUUID(), owner, UUID.randomUUID(), item, quantity));
+        stock(owner, item, null, null, quantity);
+    }
+
+    private void stock(UUID owner, UUID item, String name, String sku, long quantity) {
+        service.stockChanged(new StockChange(UUID.randomUUID(), owner, UUID.randomUUID(), item, name, sku, quantity));
     }
 
     private List<JsonNode> outbox(UUID owner) {
@@ -52,6 +56,21 @@ class MonitoringApiTest extends MonitoringTestSupport {
     void doesNotUseKafkaByDefault() {
         assertThat(context.getBeanNamesForType(StockEventListener.class)).isEmpty();
         assertThat(context.getBeanNamesForType(OutboxEventPublisher.class)).isEmpty();
+    }
+
+    @Test
+    void aRuleChangeAnnouncesTheLastKnownNameAndSku() throws Exception {
+        stock(tenant, product, "Old name", "SKU-1", 20);
+        stock(tenant, product, "New name", null, 20);
+        // Events from before STF-45 carry neither.
+        stock(tenant, product, 20);
+        ok(save(RULES + "/" + product, 30));
+        ok(save(RULES + "/" + product, 5));
+
+        assertThat(outbox(tenant)).hasSize(2).allSatisfy(event -> {
+            assertThat(event.at("/payload/productName").asText()).isEqualTo("New name");
+            assertThat(event.at("/payload/productSku").asText()).isEqualTo("SKU-1");
+        });
     }
 
     @Test

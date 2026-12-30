@@ -802,14 +802,18 @@ class InventoryIntegrationTest {
     ) throws Exception {
 
         UUID tenantId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        int catalogCalls = CATALOG_CALLS.get();
 
         register(
                 fullToken(tenantId),
                 UUID.randomUUID(),
-                UUID.randomUUID(),
+                productId,
                 "IN",
                 10
         ).andExpect(status().isCreated());
+
+        assertThat(CATALOG_CALLS.get()).isEqualTo(catalogCalls + 1);
 
         assertThat(context.getBeanNamesForType(
                 OutboxEventPublisher.class
@@ -824,6 +828,20 @@ class InventoryIntegrationTest {
                 .query(Boolean.class)
                 .list()
         ).containsExactly(true);
+
+        // The name and the SKU come from the answer that validated the product.
+        assertThat(jdbc.sql("""
+                SELECT payload -> 'payload' ->> 'productName',
+                       payload -> 'payload' ->> 'productSku'
+                FROM outbox_events
+                WHERE tenant_id = :tenantId
+                """)
+                .param("tenantId", tenantId)
+                .query((row, index) ->
+                        row.getString(1) + " / " + row.getString(2))
+                .list()
+        ).containsExactly("Integration Test Product / TEST-"
+                + productId.toString().substring(0, 8));
     }
 
     private ResultActions register(

@@ -2,6 +2,7 @@ package com.stockflow.inventory.integration;
 
 import com.stockflow.inventory.adapter.out.messaging.OutboxEventPublisher;
 import com.stockflow.inventory.application.port.out.InventoryRepository;
+import com.stockflow.inventory.domain.model.CatalogProduct;
 import com.stockflow.inventory.domain.model.MovementCommand;
 import com.stockflow.inventory.domain.model.MovementType;
 
@@ -141,7 +142,12 @@ class OutboxFailureTest extends StockEventTestSupport {
         );
 
         transaction.executeWithoutResult(status -> {
-            repository.applyMovement(tenantId, command, Instant.now());
+            repository.applyMovement(
+                    tenantId,
+                    command,
+                    new CatalogProduct(true, null, null),
+                    Instant.now()
+            );
             assertThat(outboxRows(tenantId)).isEqualTo(1);
             status.setRollbackOnly();
         });
