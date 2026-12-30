@@ -132,9 +132,12 @@ The implementation is supported by:
 
 ## 8. Follow-Up
 
+MS-07 implements the worker and its retry policy since
+STF-45. Its README describes them.
+
 Deferred work includes:
 
-- The worker and its retry policy, in MS-07.
-- Handling of `notifications.dead`.
+- Monitoring of `notifications.dead`. An operator can
+  return its messages by hand.
 - Clean-up of sent outbox rows.
 - A RabbitMQ broker in the QA environment.
