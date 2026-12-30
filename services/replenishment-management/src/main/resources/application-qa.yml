@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${REPLENISHMENT_DB_HOST}:5432/stockflow_replenishment?sslmode=verify-full&sslrootcert=/app/runtime/rds.pem
+    username: stockflow_replenishment_app
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 4
+  flyway:
+    enabled: true
+    user: stockflow_replenishment_migrator
+    password: ${REPLENISHMENT_MIGRATION_PASSWORD}
+  ssl:
+    bundle:
+      pem:
+        replenishment:
+          keystore:
+            certificate: ${REPLENISHMENT_TLS_CERTIFICATE}
+            private-key: ${REPLENISHMENT_TLS_KEY}
+
+server:
+  address: 0.0.0.0
+  ssl:
+    enabled: true
+    bundle: replenishment
+    enabled-protocols: TLSv1.2,TLSv1.3
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
