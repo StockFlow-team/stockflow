@@ -1,6 +1,7 @@
-# Start the isolated development stack, optionally including Expiration and Monitoring.
+# Start the isolated development stack, optionally including Expiration, Monitoring and Alerts.
+# -WithAlerts also starts Monitoring, which publishes the events that open alerts.
 [CmdletBinding()]
-param([switch]$WithExpiration, [switch]$WithMonitoring)
+param([switch]$WithExpiration, [switch]$WithMonitoring, [switch]$WithAlerts)
 
 $ErrorActionPreference = 'Stop'
 $dockerDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\infrastructure\docker')).Path
@@ -53,13 +54,17 @@ $compose = @(
 $services = @('product-catalog', 'inventory-management', 'identity-management')
 $optional = @()
 if ($WithExpiration) { $optional += 'expiration' }
-if ($WithMonitoring) { $optional += 'monitoring' }
+if ($WithMonitoring -or $WithAlerts) { $optional += 'monitoring' }
+if ($WithAlerts) { $optional += 'alert' }
 foreach ($name in $optional) {
     # Preserve all existing credentials when upgrading the STF-38 stack.
-    $variable = "$($name.ToUpperInvariant())_DB_PASSWORD"
-    if (-not (Select-String -LiteralPath $localFile -Pattern "^$variable=" -Quiet)) {
-        $entry = "`n$variable=$(New-DevelopmentSecret)`n"
-        [IO.File]::AppendAllText($localFile, $entry, [Text.UTF8Encoding]::new($false))
+    $variables = @("$($name.ToUpperInvariant())_DB_PASSWORD")
+    if ($name -eq 'alert') { $variables += 'RABBITMQ_PASSWORD' }
+    foreach ($variable in $variables) {
+        if (-not (Select-String -LiteralPath $localFile -Pattern "^$variable=" -Quiet)) {
+            $entry = "`n$variable=$(New-DevelopmentSecret)`n"
+            [IO.File]::AppendAllText($localFile, $entry, [Text.UTF8Encoding]::new($false))
+        }
     }
     $compose += @('-f', "compose.$name.yaml")
     $services += "$name-management"

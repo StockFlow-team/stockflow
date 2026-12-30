@@ -1,0 +1,98 @@
+spring:
+  application:
+    name: alert-management
+
+  datasource:
+    url: ${ALERT_JDBC_URL:jdbc:postgresql://127.0.0.1:5438/stockflow_alert}
+    username: ${ALERT_DB_USER:alert_dev}
+    password: ${ALERT_DB_PASSWORD}
+
+    hikari:
+      pool-name: alert-connection-pool
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    clean-disabled: true
+
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    consumer:
+      group-id: alert-management
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      properties:
+        # A replaced instance frees its partitions quickly after an outage.
+        session.timeout.ms: 10000
+        heartbeat.interval.ms: 3000
+    listener:
+      ack-mode: record
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:stockflow}
+    password: ${RABBITMQ_PASSWORD:}
+    # A lost broker is noticed quickly, and no call waits for minutes.
+    requested-heartbeat: 10s
+    connection-timeout: 3s
+    channel-rpc-timeout: 5s
+    # A message counts as sent only when the broker confirms it in a queue.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+server:
+  address: ${ALERT_HTTP_HOST:127.0.0.1}
+  port: ${ALERT_HTTP_PORT:8086}
+
+  error:
+    include-message: never
+    include-stacktrace: never
+
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+  # The service stays healthy without its brokers.
+  health:
+    rabbit:
+      enabled: false
+
+stockflow:
+  events:
+    enabled: ${ALERT_EVENTS_ENABLED:false}
+    publish-interval-ms: ${ALERT_EVENTS_INTERVAL_MS:1000}
+    consumer-check-interval-ms: ${ALERT_CONSUMER_CHECK_INTERVAL_MS:5000}
+
+  security:
+    local-jwt-secret: ${STOCKFLOW_LOCAL_JWT_SECRET:}
+
+logging:
+  level:
+    root: INFO
+    com.stockflow.alert: INFO
+    # It announces every connection attempt, one per second during an outage.
+    org.springframework.amqp.rabbit.connection.CachingConnectionFactory: WARN

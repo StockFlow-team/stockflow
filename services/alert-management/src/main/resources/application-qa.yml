@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${ALERT_DB_HOST}:5432/stockflow_alert?sslmode=verify-full&sslrootcert=/app/runtime/rds.pem
+    username: stockflow_alert_app
+    hikari:
+      minimum-idle: 1
+      maximum-pool-size: 4
+  flyway:
+    enabled: true
+    user: stockflow_alert_migrator
+    password: ${ALERT_MIGRATION_PASSWORD}
+  ssl:
+    bundle:
+      pem:
+        alert:
+          keystore:
+            certificate: ${ALERT_TLS_CERTIFICATE}
+            private-key: ${ALERT_TLS_KEY}
+
+server:
+  address: 0.0.0.0
+  ssl:
+    enabled: true
+    bundle: alert
+    enabled-protocols: TLSv1.2,TLSv1.3
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

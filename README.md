@@ -101,7 +101,7 @@ the production approval policy.
 | MS-03 | [Product Catalog Service](services/product-catalog/README.md) | Implemented |
 | MS-04 | [Inventory Management Service](services/inventory-management/README.md) | Implemented |
 | MS-05 | [Monitoring and Rules Service](services/monitoring-management/README.md) | Implemented |
-| MS-06 | Alert Management Service | Planned |
+| MS-06 | [Alert Management Service](services/alert-management/README.md) | Implemented |
 | MS-07 | Notification Delivery Service | Planned |
 | MS-08 | Replenishment Planning Service | Planned |
 | MS-09 | Promotion Management Service | Planned |
