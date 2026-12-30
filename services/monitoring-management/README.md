@@ -13,7 +13,8 @@
 Monitoring follows the stock of each product through the events of Inventory
 Management, compares it with a threshold that the tenant manages, and announces
 when a product enters or leaves low stock. Inventory remains the owner of stock.
-MS-06 Alert Management consumes the announcements.
+MS-06 Alert Management and MS-08 Replenishment Planning consume the
+announcements.
 
 ## Rules
 
