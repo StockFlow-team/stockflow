@@ -38,6 +38,18 @@
         }
     }
 
+    # The collection itself has no trailing slash, so handle_path /api/alerts/* cannot match it.
+    handle /api/alerts* {
+        header Cache-Control "no-store"
+        route {
+            @unknown not path_regexp ^/api/alerts(/[^/]+(/acknowledge)?)?$
+            respond @unknown "API endpoint not found" 404
+            uri strip_prefix /api
+            rewrite * /api/v1{uri}
+            reverse_proxy alert-management:8086
+        }
+    }
+
     handle_path /api/catalog/* {
 
         rewrite * /api/v1{uri}

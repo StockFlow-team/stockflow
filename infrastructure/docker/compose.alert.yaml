@@ -1,0 +1,96 @@
+services:
+  alert-db:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${ALERT_DB_NAME:-stockflow_alert}
+      POSTGRES_USER: ${ALERT_DB_USER:-alert_dev}
+      POSTGRES_PASSWORD: ${ALERT_DB_PASSWORD:?Required}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:${ALERT_DB_PORT:-5438}:5432"
+    volumes:
+      - alert-db-data:/var/lib/postgresql/data
+    networks:
+      - alert-network
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1
+          -c 'SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  alert-management:
+    build:
+      context: ../..
+      dockerfile: services/alert-management/Dockerfile
+    image: stockflow/alert-management:0.1.0-local
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      ALERT_HTTP_HOST: 0.0.0.0
+      ALERT_HTTP_PORT: 8086
+      ALERT_JDBC_URL: jdbc:postgresql://alert-db:5432/${ALERT_DB_NAME:-stockflow_alert}
+      ALERT_DB_USER: ${ALERT_DB_USER:-alert_dev}
+      ALERT_DB_PASSWORD: ${ALERT_DB_PASSWORD:?Required}
+      ALERT_EVENTS_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-stockflow}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Required}
+      STOCKFLOW_LOCAL_JWT_SECRET: ${STOCKFLOW_LOCAL_JWT_SECRET:?Required}
+      TZ: ${TZ}
+    ports:
+      - "127.0.0.1:${ALERT_HTTP_PORT:-8086}:8086"
+    depends_on:
+      alert-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - alert-network
+      - application-network
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8086/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:-rabbitmq:4.2.9-management-alpine}
+    # RabbitMQ stores its data under the host name, so a new container needs the same one.
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-stockflow}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Required}
+    # Only the management page. No AMQP host port: several local stacks can run on the same machine.
+    ports:
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    networks:
+      - application-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  alert-db-data:
+  rabbitmq-data:
+
+networks:
+  alert-network:
+    driver: bridge
