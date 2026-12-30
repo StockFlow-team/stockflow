@@ -7,9 +7,13 @@ services announce on Kafka.
 | Queue | Sender | Receiver | Contract |
 | --- | --- | --- | --- |
 | `notifications.send` | Alert Management (MS-06) | Notification Delivery (MS-07) | [Schema](notifications/send.v1.schema.json), [example](notifications/send.v1.example.json) |
-| `notifications.dead` | RabbitMQ, for each message that the receiver rejects without requeueing | Nobody yet | Same message |
+| `notifications.dead` | RabbitMQ, for each message that the receiver rejects without requeueing | Nobody. An operator can [send a message again](../../services/notification-management/README.md#send-a-failed-message-again) | Same message |
 
 Alert Management owns the contract. It sends one request for each new alert.
+
+`productName` and `productSku` are optional, and are left out when unknown.
+Receivers treat a value that is too long as unknown instead of rejecting the
+message.
 
 ## Queues
 
@@ -32,6 +36,9 @@ also show `x-queue-type: classic`, which the broker adds by itself.
   with the same `messageId`, so receivers must deduplicate by `messageId`.
 - A message is sent only after its alert is committed. It can arrive late if
   the broker was unavailable, so use `occurredAt` for business time.
+- Notification Delivery rejects a message to `notifications.dead` when it is
+  invalid or when its attempts are exhausted. A failed message that returns to
+  `notifications.send` gets a new round of attempts.
 
 ## Versioning
 
