@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "notifications.send version 1",
+  "description": "A request to notify a tenant about a new alert, sent by Alert Management.",
+  "type": "object",
+  "required": [
+    "messageId",
+    "messageType",
+    "schemaVersion",
+    "occurredAt",
+    "source",
+    "tenantId",
+    "correlationId",
+    "payload"
+  ],
+  "properties": {
+    "messageId": {
+      "description": "Unique message identifier, also sent as the AMQP messageId property. Consumers deduplicate by this value.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "messageType": {
+      "const": "notifications.send"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "description": "Time at which the condition of the alert was detected, in UTC with up to six fractional digits.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "source": {
+      "const": "alert-management"
+    },
+    "tenantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "correlationId": {
+      "description": "Copied from the threshold event that opened the alert.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "alertId",
+        "condition",
+        "productId",
+        "quantity",
+        "threshold"
+      ],
+      "properties": {
+        "alertId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "condition": {
+          "const": "LOW_STOCK"
+        },
+        "productId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "quantity": {
+          "description": "Stock of the product when the condition was detected.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "threshold": {
+          "description": "Effective threshold. Stock is low when quantity <= threshold.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        }
+      }
+    }
+  }
+}
