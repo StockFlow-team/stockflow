@@ -2,8 +2,14 @@ import type { LoginResponse, Permission, Role, UserProfile } from '@stockflow/ty
 import { ApiError } from './api.ts'
 import { createStockFlowClient } from './stockflow.ts'
 
-const read: Permission[] = ['catalog.read', 'inventory.read', 'expiration.read']
-const manage: Permission[] = [...read, 'inventory.write', 'expiration.write']
+const read: Permission[] = [
+  'catalog.read', 'inventory.read', 'expiration.read',
+  'monitoring.read', 'alerts.read', 'notifications.read', 'replenishment.read',
+]
+const manage: Permission[] = [
+  ...read, 'inventory.write', 'expiration.write',
+  'monitoring.write', 'alerts.write', 'notifications.write', 'replenishment.write',
+]
 const permissions: Record<Role, Permission[]> = {
   VIEWER: read, MANAGER: manage, OWNER: [...manage, 'catalog.write'],
 }
