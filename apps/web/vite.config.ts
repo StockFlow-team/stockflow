@@ -23,6 +23,26 @@ export default defineConfig({
         rewrite: path => path.replace('/api/expiration/', '/api/v1/expiration/')
           .replace('/api/v1/expiration/batches', '/api/v1/batches'),
       },
+      '^/api/monitoring/(settings|products|rules(/[^/?]+)?)([?]|$)': {
+        target: 'http://127.0.0.1:8085',
+        changeOrigin: true,
+        rewrite: path => path.replace('/api/', '/api/v1/'),
+      },
+      '^/api/alerts(/[^/?]+(/acknowledge)?)?([?]|$)': {
+        target: 'http://127.0.0.1:8086',
+        changeOrigin: true,
+        rewrite: path => path.replace('/api/', '/api/v1/'),
+      },
+      '^/api/notifications(/[^/?]+)?([?]|$)': {
+        target: 'http://127.0.0.1:8087',
+        changeOrigin: true,
+        rewrite: path => path.replace('/api/', '/api/v1/'),
+      },
+      '^/api/replenishment/(settings|targets(/[^/?]+)?|suggestions(/[^/?]+(/(accept|dismiss))?)?)([?]|$)': {
+        target: 'http://127.0.0.1:8088',
+        changeOrigin: true,
+        rewrite: path => path.replace('/api/', '/api/v1/'),
+      },
       '/api/catalog': {
         target: 'http://127.0.0.1:18081',
         changeOrigin: true,

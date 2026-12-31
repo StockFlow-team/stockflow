@@ -13,6 +13,8 @@ export const movementLabels: Record<MovementType, string> = {
   OUT: 'Salida',
 }
 
+export const pageSize = 10
+
 const locale = 'es-EC'
 export const formatNumber = new Intl.NumberFormat(locale).format
 export const formatTimestamp = new Intl.DateTimeFormat(locale, {

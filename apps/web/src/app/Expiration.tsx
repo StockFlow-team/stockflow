@@ -5,7 +5,10 @@ import {
 } from '@mui/material'
 import AddIcon from '@mui/icons-material/Add'
 import { ApiError, type Session } from '@stockflow/api-client'
-import { errorMessage, formatDate, formatNumber, formatTimestamp, localizeValidation } from './presentation'
+import {
+  errorMessage, formatDate, formatNumber, formatTimestamp, localizeValidation, pageSize,
+} from './presentation'
+import { Pager } from './Records'
 import type { ExpirationStatus, ExpirationSummary, Product, ProductBatch } from '../types/stockflow'
 
 const statuses = {
@@ -16,7 +19,6 @@ const statuses = {
   CLOSED: { label: 'Cerrado', color: 'default', count: 'closed' },
 } as const
 const filters = Object.keys(statuses) as ExpirationStatus[]
-const pageSize = 10
 
 // Discard late responses after filter changes, refresh or unmount.
 function useResult<T>(request: () => Promise<T>, revision: string) {
@@ -167,12 +169,7 @@ export default function Expiration({ session, products, revision }: Props) {
               </Card>
             ))}
           </Stack>
-          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-            <Button disabled={!offset} onClick={() => setOffset(offset - pageSize)}>Anterior</Button>
-            <Typography variant="body2">Página {formatNumber(1 + offset / pageSize)}</Typography>
-            <Button disabled={page.data.length <= pageSize || offset >= 10000}
-              onClick={() => setOffset(offset + pageSize)}>Siguiente</Button>
-          </Stack>
+          <Pager offset={offset} more={page.data.length > pageSize} onChange={setOffset} />
         </>
       )}
       {selected && (
