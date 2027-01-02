@@ -61,6 +61,12 @@ management:
       probes:
         enabled: true
 
+  # Buckets that Prometheus needs to calculate latency percentiles such as p95.
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
 stockflow:
   events:
     enabled: ${REPLENISHMENT_EVENTS_ENABLED:false}

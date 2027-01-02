@@ -46,6 +46,12 @@ management:
     health:
       show-details: never
 
+  # Buckets that Prometheus needs to calculate latency percentiles such as p95.
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
 stockflow:
   security:
     local-jwt-secret: ${STOCKFLOW_LOCAL_JWT_SECRET:}
