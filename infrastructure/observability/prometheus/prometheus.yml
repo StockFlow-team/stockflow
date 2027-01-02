@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  # Container names and ports of the local stack. The dashboard and the alerts use the service label.
+  - job_name: stockflow
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["product-catalog:8081"]
+        labels: { service: product-catalog }
+      - targets: ["inventory-management:8082"]
+        labels: { service: inventory-management }
+      - targets: ["identity-management:8083"]
+        labels: { service: identity-management }
+      - targets: ["expiration-management:8084"]
+        labels: { service: expiration-management }
+      - targets: ["monitoring-management:8085"]
+        labels: { service: monitoring-management }
+      - targets: ["alert-management:8086"]
+        labels: { service: alert-management }
+      - targets: ["notification-management:8087"]
+        labels: { service: notification-management }
+      - targets: ["replenishment-management:8088"]
+        labels: { service: replenishment-management }

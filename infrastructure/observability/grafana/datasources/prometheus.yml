@@ -1,0 +1,14 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    # The dashboard refers to this UID.
+    uid: stockflow-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Same as scrape_interval in prometheus.yml.
+      timeInterval: 15s

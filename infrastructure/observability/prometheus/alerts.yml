@@ -1,0 +1,25 @@
+groups:
+  - name: stockflow
+    rules:
+      - alert: StockFlowServiceDown
+        expr: up{job="stockflow"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} is down"
+          description: "Prometheus has not been able to read the metrics of {{ $labels.service }} for 30 seconds."
+
+      # Without traffic the division gives no result or NaN, and neither is above the limit.
+      # The short window clears the alert soon after the errors stop.
+      - alert: StockFlowHighErrorRate
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{job="stockflow", uri!~"/actuator.*", status=~"5.."}[1m]))
+            / sum by (service) (rate(http_server_requests_seconds_count{job="stockflow", uri!~"/actuator.*"}[1m]))
+            > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} answers {{ $value | humanizePercentage }} of its requests with a 5xx error"
+          description: "More than 5% of the requests to {{ $labels.service }} have failed for 2 minutes."

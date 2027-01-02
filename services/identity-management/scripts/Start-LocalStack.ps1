@@ -1,11 +1,12 @@
-# Start the isolated development stack, optionally including Expiration, Monitoring, Alerts, Notifications
-# and Replenishment.
+# Start the isolated development stack, optionally including Expiration, Monitoring, Alerts, Notifications,
+# Replenishment and Observability.
 # -WithAlerts also starts Monitoring, which publishes the events that open alerts.
 # -WithNotifications also starts Alerts, which requests the notifications, and Mailpit, which receives them.
 # -WithReplenishment also starts Monitoring, which publishes the events that open suggestions.
+# -WithObservability starts the eight services with Prometheus and Grafana, which are not business services.
 [CmdletBinding()]
 param([switch]$WithExpiration, [switch]$WithMonitoring, [switch]$WithAlerts, [switch]$WithNotifications,
-    [switch]$WithReplenishment)
+    [switch]$WithReplenishment, [switch]$WithObservability)
 
 $ErrorActionPreference = 'Stop'
 $dockerDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..\infrastructure\docker')).Path
@@ -51,6 +52,8 @@ if (-not (Test-Path -LiteralPath $localFile)) {
     }
 }
 
+if ($WithObservability) { $WithExpiration = $WithNotifications = $WithReplenishment = $true }
+
 # Files created before STF-45 hold the Mailpit ports of the default stack, which can run at the same time.
 if ($WithNotifications) {
     $text = [IO.File]::ReadAllText($localFile)
@@ -87,6 +90,15 @@ foreach ($name in $optional) {
     }
     $compose += @('-f', "compose.$name.yaml")
     $services += "$name-management"
+}
+
+if ($WithObservability) {
+    if (-not (Select-String -LiteralPath $localFile -Pattern '^GRAFANA_ADMIN_PASSWORD=' -Quiet)) {
+        $entry = "`nGRAFANA_ADMIN_PASSWORD=$(New-DevelopmentSecret)`n"
+        [IO.File]::AppendAllText($localFile, $entry, [Text.UTF8Encoding]::new($false))
+    }
+    $compose += @('-f', 'compose.observability.yaml')
+    $services += @('prometheus', 'grafana')
 }
 
 # Shell variables have higher precedence than --env-file in Docker Compose.
