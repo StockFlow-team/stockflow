@@ -3,14 +3,19 @@ name: StockFlow Terraform Quality
 on:
   push:
     branches: [develop, qa, main]
-    paths: &terraform-paths
+    paths: &deployment-paths
       - infrastructure/terraform/**
-      - infrastructure/scripts/terraform/**
+      - infrastructure/scripts/deploy/**
+      - infrastructure/docker/compose.brokers.yaml
+      - infrastructure/docker/.env.example
+      - infrastructure/docker/Dockerfile.ci
+      - services/*/src/main/resources/db/migration/**
       - tests/terraform/**
+      - tests/deploy/**
       - .github/workflows/terraform-quality.yml
   pull_request:
     branches: [develop, qa, main]
-    paths: *terraform-paths
+    paths: *deployment-paths
   workflow_dispatch:
 
 permissions:
@@ -20,6 +25,7 @@ concurrency:
   group: stockflow-terraform-${{ github.ref }}
   cancel-in-progress: true
 
+# Nothing here has AWS credentials or reads a backend.
 jobs:
   validate:
     name: Offline infrastructure checks
@@ -36,6 +42,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Configure Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
       - name: Read pinned Terraform version
         id: terraform
         shell: bash
@@ -50,35 +61,48 @@ jobs:
           terraform_version: ${{ steps.terraform.outputs.version }}
           terraform_wrapper: false
 
-      - name: Check toolchain and formatting
+      - name: Check formatting and the files that both environments share
         working-directory: infrastructure/terraform
         run: |
-          test "$(terraform version -json | jq -r .terraform_version)" = "$(cat .terraform-version)"
           terraform fmt -check -recursive
           cmp environments/qa/.terraform.lock.hcl environments/production/.terraform.lock.hcl
+          cmp environments/qa/main.tf environments/production/main.tf
 
-      - name: Validate locked providers and both roots without a backend
-        working-directory: infrastructure/terraform
-        shell: bash
+      - name: Validate and test both environments with a simulated provider
         run: |
-          for environment in qa production; do
-            root="environments/$environment"
-            export TF_DATA_DIR="$RUNNER_TEMP/terraform-$environment"
-            terraform -chdir="$root" init -backend=false -lockfile=readonly
-            terraform -chdir="$root" validate
-          done
-          git diff --exit-code -- environments
+          python tests/terraform/test_plans.py
+          git diff --exit-code -- infrastructure/terraform
 
-      - name: Check the ECR contract with a mock provider
-        working-directory: infrastructure/terraform
-        run: |
-          root="$RUNNER_TEMP/container-registry"
-          cp -R modules/container-registry "$root"
-          cp environments/qa/.terraform.lock.hcl "$root/"
-          terraform -chdir="$root" init -backend=false -lockfile=readonly
-          terraform -chdir="$root" validate
-          terraform -chdir="$root" test
+  scripts:
+    name: Deployment scripts
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
 
-      - name: Test preservation checks
-        shell: pwsh
-        run: ./tests/terraform/Test-PreservationPlan.Tests.ps1
+    # A person runs the scripts on Windows, and a workflow runs them on Ubuntu.
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Configure Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: infrastructure/scripts/deploy/requirements.txt
+
+      - name: Install the packages of the scripts
+        run: python -m pip install -r infrastructure/scripts/deploy/requirements.txt
+
+      - name: Test the scripts with simulated AWS and GitHub
+        run: python -m unittest discover -s tests/deploy
+
+      - name: Run the database initialization on PostgreSQL 17
+        if: runner.os == 'Linux'
+        run: python tests/deploy/check_databases.py

@@ -57,6 +57,11 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: gradle
+          # Its own cache: a change in one service must not make the other seven download everything
+          # again at the same time, which Maven Central can reject with 429.
+          cache-dependency-path: |
+            services/${{ matrix.service }}/*.gradle.kts
+            services/${{ matrix.service }}/gradle/wrapper/gradle-wrapper.properties
 
       - name: Execute Gradle tests and package application
         working-directory: services/${{ matrix.service }}
@@ -384,6 +389,9 @@ jobs:
       - name: Verify metrics, alert rules and the dashboard
         run: python3 tests/quality/observability.py
 
+      - name: Verify the smoke test that checks QA after a deployment
+        run: python3 infrastructure/scripts/deploy/smoke.py --url http://127.0.0.1:8080
+
       - name: Gate 3 - Functional and Authorization
         run: |
           set -o pipefail
@@ -410,8 +418,10 @@ jobs:
           K6_REPORT: ${{ runner.temp }}/k6-summary.json
         run: k6 run tests/quality/load.js
 
+      # publish.py sends these images to ECR without building them again. The tag identifies the
+      # source of each image, so an unchanged service keeps the image that is already deployed.
       - name: Export validated container images
-        if: ${{ success() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'feature/STF-30-ecr-immutable-artifacts')) }}
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -419,8 +429,6 @@ jobs:
           OUTPUT="$RUNNER_TEMP/stockflow-validated-images"
 
           mkdir -p "$OUTPUT"
-
-          TAG="sha-${GITHUB_SHA}-run-${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}"
 
           printf '%s\n' \
             "$GITHUB_SHA" \
@@ -431,128 +439,75 @@ jobs:
             "$GITHUB_REPOSITORY" \
             > "$OUTPUT/build-source.txt"
 
-          printf 'service\timage\timageId\tplatform\n' \
+          printf 'service\timage\timageId\tplatform\ttag\n' \
             > "$OUTPUT/images.tsv"
 
-          # Keep the two-service STF-30 publication contract intact.
-          for NAME in identity expiration; do
-            DIR="$RUNNER_TEMP/stockflow-$NAME-image"
-            mkdir -p "$DIR"
-            cp "$OUTPUT/build-source.txt" "$OUTPUT/images.tsv" "$DIR/"
-          done
+          python3 infrastructure/scripts/deploy/image_hash.py "$GITHUB_SHA" \
+            > "$RUNNER_TEMP/image-tags.tsv"
+
+          test "$(wc -l < "$RUNNER_TEMP/image-tags.tsv")" -eq 8
+
+          RUNNING_IMAGES=$(docker inspect --format '{{.Image}}' $(docker ps -q))
+
           IMAGES=()
 
-          CONTAINERS=$(docker ps -q)
+          while IFS=$'\t' read -r SERVICE TAG; do
 
-          test -n "$CONTAINERS"
+            IMAGE="stockflow/$SERVICE:0.1.0-local"
 
-          for SERVICE in product-catalog inventory-management identity-management expiration-management; do
-
-            SOURCE="stockflow/$SERVICE:0.1.0-local"
-
-            TARGET="stockflow-ci/$SERVICE:$TAG"
-
-            IMAGE_ID=$(docker image inspect \
-              --format '{{.Id}}' "$SOURCE")
+            IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$IMAGE")
 
             PLATFORM=$(docker image inspect \
-              --format '{{.Os}}/{{.Architecture}}' "$SOURCE")
+              --format '{{.Os}}/{{.Architecture}}' "$IMAGE")
 
             REVISION=$(docker image inspect \
               --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
-              "$SOURCE")
+              "$IMAGE")
 
             test "$REVISION" = "$GITHUB_SHA"
 
             test "$PLATFORM" = "linux/amd64"
 
-            RUNNING_MATCH=false
+            # Only an image that passed the previous gates in a running container.
+            grep -qxF "$IMAGE_ID" <<< "$RUNNING_IMAGES"
 
-            for CONTAINER in $CONTAINERS; do
+            IMAGES+=("$IMAGE")
 
-              RUNNING_IMAGE=$(docker inspect \
-                --format '{{.Image}}' "$CONTAINER")
-
-              if [ "$RUNNING_IMAGE" = "$IMAGE_ID" ]; then
-                RUNNING_MATCH=true
-                break
-              fi
-
-            done
-
-            test "$RUNNING_MATCH" = true
-
-            docker image tag "$SOURCE" "$TARGET"
-
-            DESTINATION="$OUTPUT"
-            if [ "$SERVICE" = identity-management ] || [ "$SERVICE" = expiration-management ]; then
-              DESTINATION="$RUNNER_TEMP/stockflow-${SERVICE%-management}-image"
-              docker image save "$TARGET" | gzip -1 > "$DESTINATION/$SERVICE.tar.gz"
-            else
-              IMAGES+=("$TARGET")
-            fi
-
-            printf '%s\t%s\t%s\t%s\n' \
+            printf '%s\t%s\t%s\t%s\t%s\n' \
               "$SERVICE" \
-              "$TARGET" \
+              "$IMAGE" \
               "$IMAGE_ID" \
               "$PLATFORM" \
-              >> "$DESTINATION/images.tsv"
+              "$TAG" \
+              >> "$OUTPUT/images.tsv"
 
-          done
+          done < "$RUNNER_TEMP/image-tags.tsv"
 
-          docker image save "${IMAGES[@]}" \
-            | gzip -1 \
-            > "$OUTPUT/stockflow-images.tar.gz"
-
-          for NAME in identity expiration; do
-            (
-              cd "$RUNNER_TEMP/stockflow-$NAME-image"
-              sha256sum "$NAME-management.tar.gz" images.tsv build-source.txt > SHA256SUMS
-              sha256sum --check SHA256SUMS
-            )
-          done
+          # One archive, so the layers that the services share are stored once.
+          docker image save --output "$OUTPUT/stockflow-images.tar" "${IMAGES[@]}"
 
           cd "$OUTPUT"
 
           sha256sum \
-            stockflow-images.tar.gz \
+            stockflow-images.tar \
             images.tsv \
             build-source.txt \
             > SHA256SUMS
 
           sha256sum --check SHA256SUMS
 
+          cat images.tsv
+
           ls -lh
 
           echo "Validated container images exported successfully."
 
       - name: Upload validated container images
-        if: ${{ success() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref == 'feature/STF-30-ecr-immutable-artifacts')) }}
+        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
         uses: actions/upload-artifact@v6
         with:
           name: stockflow-validated-images-${{ github.run_attempt }}
           path: ${{ runner.temp }}/stockflow-validated-images/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-
-      - name: Upload validated Identity image
-        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: stockflow-identity-image-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/stockflow-identity-image/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-
-      - name: Upload validated Expiration image
-        if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: stockflow-expiration-image-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/stockflow-expiration-image/
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
