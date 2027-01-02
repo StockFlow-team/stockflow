@@ -79,7 +79,7 @@ Use the existing promotion workflow for releases.
 
 ## Gateway contract
 
-Vite (development) and Caddy (integrated CI) use the same relative paths. Production Web uses the serving origin. Distributed native clients use the approved HTTPS QA origin. QA needs every service and route below. Keep this build local until STF-47 deploys and verifies the missing ones.
+Vite (development) and Caddy (integrated CI) use the same relative paths. Production Web uses the serving origin. Distributed native clients use the approved HTTPS QA origin. The QA gateway serves these routes and the other operations of each service, and answers 404 to any other path. Above its limits of requests it answers 429: the clients show a message and keep the session.
 
 | Public path | Methods | Service path | Local port |
 | --- | --- | --- | --- |
