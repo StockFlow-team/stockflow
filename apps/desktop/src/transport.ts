@@ -7,35 +7,50 @@ const backends = new Map([
 const uuid = '[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}'
 const batch = new RegExp(`^/api/expiration/batches/${uuid}$`)
 const close = new RegExp(`^/api/expiration/batches/${uuid}/close$`)
+const page = '\\?limit=(?:[1-9]\\d?|100)&offset=(?:0|[1-9]\\d{0,3}|10000)'
 const filters = new RegExp(
-  `^\\?limit=(?:[1-9]\\d?|100)&offset=(?:0|[1-9]\\d{0,3}|10000)(?:&productId=${uuid})?` +
+  `^${page}(?:&productId=${uuid})?` +
   '(?:&status=(?:VALID|EXPIRING_SOON|EXPIRES_TODAY|EXPIRED|CLOSED))?$',
 )
+const acknowledge = new RegExp(`^/api/alerts/${uuid}/acknowledge$`)
+const decide = new RegExp(`^/api/replenishment/suggestions/${uuid}/(?:accept|dismiss)$`)
+const productLimit = new RegExp(`^/api/(?:monitoring/rules|replenishment/targets)/${uuid}$`)
+const settings = /^\/api\/(?:expiration|monitoring|notifications|replenishment)\/settings$/
+
+// The query strings of the lists that the client loads by page.
+const lists = new Map([
+  ['/api/expiration/batches', filters],
+  ['/api/alerts', new RegExp(`^${page}(?:&status=(?:OPEN|ACKNOWLEDGED|RESOLVED))?$`)],
+  ['/api/replenishment/suggestions',
+    new RegExp(`^${page}(?:&status=(?:PENDING|ACCEPTED|DISMISSED|CLOSED))?$`)],
+  ...['/api/inventory/items', '/api/inventory/movements', '/api/monitoring/rules',
+    '/api/notifications', '/api/replenishment/targets'].map(path => [path, new RegExp(`^${page}$`)] as const),
+])
 
 function supported(method: string, { pathname, search }: URL): boolean {
   if (method === 'GET' && pathname === '/api/catalog/products') {
     return /^\?limit=[1-9]\d*&offset=\d+$/.test(search)
   }
 
-  if (method === 'GET' && pathname === '/api/expiration/batches') {
-    return filters.test(search)
-  }
+  const list = lists.get(pathname)
+  if (method === 'GET' && list) return list.test(search)
   if (search) return false
 
   switch (method) {
     case 'GET':
       return pathname === '/api/identity/me' || pathname === '/api/expiration/summary' ||
-        pathname === '/api/expiration/settings' || batch.test(pathname) ||
-        pathname === '/api/inventory/items' ||
-        pathname === '/api/inventory/movements'
+        settings.test(pathname) || batch.test(pathname) || pathname === '/api/alerts/summary'
     case 'POST':
       return pathname === '/api/identity/register' || pathname === '/api/identity/login' ||
         pathname === '/api/expiration/batches' || close.test(pathname) ||
+        acknowledge.test(pathname) || decide.test(pathname) ||
         pathname === '/api/catalog/products' ||
         pathname === '/api/inventory/movements'
     case 'PUT':
-      return pathname === '/api/expiration/settings' || batch.test(pathname) ||
+      return settings.test(pathname) || batch.test(pathname) || productLimit.test(pathname) ||
         /^\/api\/catalog\/products\/[\w-]+$/.test(pathname)
+    case 'DELETE':
+      return productLimit.test(pathname)
     default:
       return false
   }
@@ -82,7 +97,9 @@ export function createTransport(
     if (authorization) outgoing.set('Authorization', authorization)
 
     let body: string | undefined
-    if (method !== 'GET') {
+    if (method === 'DELETE') {
+      if (request.body) return failure(400)
+    } else if (method !== 'GET') {
       if (headers.get('content-type') !== 'application/json') return failure(415)
       body = await request.text()
       if (!body || body.length > 65536) return failure(400)

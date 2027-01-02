@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createApiRequest, ApiError } from '../../../packages/api-client/src/api.ts'
+import { createStockFlowClient } from '../../../packages/api-client/src/stockflow.ts'
 import { createNativeFetch } from '../src/transport.ts'
 
 test('the shared client sends only the API path, method, bearer header and JSON to Android', async () => {
@@ -61,4 +62,30 @@ test('only public Identity POSTs omit authorization on Android', async () => {
     await send(path, { headers: { Authorization: 'Bearer test' } })
     assert.equal(sent.pop().authorization, 'Bearer test')
   }
+})
+
+test('Android gets a DELETE without a body, an empty object for actions, and returns 204', async () => {
+  const sent = []
+  const client = createStockFlowClient('', createNativeFetch({
+    async request(options) {
+      sent.push([options.method, options.path, options.body])
+      return options.method === 'DELETE'
+        ? { status: 204, contentType: '', body: '' }
+        : { status: 200, contentType: 'application/json', body: '[]' }
+    },
+  }))
+  assert.equal(await client.deleteRule('test', 'product'), undefined)
+  assert.equal(await client.deleteTarget('test', 'product'), undefined)
+  await client.acknowledgeAlert('test', 'alert')
+  await client.decideSuggestion('test', 'suggestion', 'accept')
+  await client.listAlerts('test', { status: 'OPEN', limit: 11 })
+  await client.listDeliveries('test', 10)
+  assert.deepEqual(sent, [
+    ['DELETE', '/api/monitoring/rules/product', undefined],
+    ['DELETE', '/api/replenishment/targets/product', undefined],
+    ['POST', '/api/alerts/alert/acknowledge', '{}'],
+    ['POST', '/api/replenishment/suggestions/suggestion/accept', '{}'],
+    ['GET', '/api/alerts?limit=11&offset=0&status=OPEN', undefined],
+    ['GET', '/api/notifications?limit=10&offset=0', undefined],
+  ])
 })

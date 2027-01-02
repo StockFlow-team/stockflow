@@ -1,10 +1,15 @@
 export type ApiService = 'catalog' | 'inventory' | 'identity' | 'expiration'
+  | 'monitoring' | 'alerts' | 'notifications' | 'replenishment'
 
 const API_PATHS: Record<ApiService, string> = {
   identity: '/api/identity',
   expiration: '/api/expiration',
   catalog: '/api/catalog',
   inventory: '/api/inventory',
+  monitoring: '/api/monitoring',
+  alerts: '/api/alerts',
+  notifications: '/api/notifications',
+  replenishment: '/api/replenishment',
 }
 
 const HTTP_ERROR_MESSAGES: Record<number, string> = {
@@ -77,7 +82,8 @@ export function createApiRequest(
       throw new ApiError('Authentication is required.', 401)
     }
 
-    if (!path.startsWith('/') || path.startsWith('//')) {
+    // Collections at the root of a service have no trailing slash, only a query.
+    if (!/^(?:\?|\/(?!\/))/.test(path)) {
       throw new Error('Invalid API path.')
     }
 

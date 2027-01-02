@@ -1,5 +1,5 @@
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import {
@@ -31,13 +31,16 @@ import NotificationsOutlinedIcon from '@mui/icons-material/NotificationsOutlined
 import LogoutIcon from '@mui/icons-material/Logout'
 
 import EventOutlinedIcon from '@mui/icons-material/EventOutlined'
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined'
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined'
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import type { Session } from '@stockflow/api-client'
+import Alerts from './Alerts'
 import Expiration from './Expiration'
+import Replenishment from './Replenishment'
+import Settings from './Settings'
+import { useLatest } from './requests'
 import { errorMessage, formatNumber, localizeValidation, movementLabels, roleLabels } from './presentation'
-
-import {
-  LOW_STOCK_THRESHOLD,
-} from '../types/stockflow'
 
 import type {
   Product,
@@ -46,6 +49,8 @@ import type {
   MovementType,
   WorkspaceData,
   InventoryItem,
+  Permission,
+  Thresholds,
 } from '../types/stockflow'
 
 type Page =
@@ -55,6 +60,9 @@ type Page =
   | 'Stock Movements'
   | 'Low Stock'
   | 'Expiration'
+  | 'Alerts'
+  | 'Replenishment'
+  | 'Settings'
 
 interface Props {
   session: Session
@@ -68,6 +76,20 @@ const pageLabels: Record<Page, string> = {
   'Stock Movements': 'Movimientos de inventario',
   'Low Stock': 'Stock bajo',
   Expiration: 'Caducidades',
+  Alerts: 'Alertas',
+  Replenishment: 'Reposición',
+  Settings: 'Configuración',
+}
+
+// Used only while the thresholds of the tenant are unknown.
+const fallbackThreshold = 10
+
+// A page with several permissions shows the parts that the user can read.
+const pagePermissions: Partial<Record<Page, Permission[]>> = {
+  Expiration: ['expiration.read'],
+  Alerts: ['alerts.read'],
+  Replenishment: ['replenishment.read'],
+  Settings: ['monitoring.read', 'notifications.read', 'replenishment.read'],
 }
 
 const navigation = [
@@ -76,8 +98,16 @@ const navigation = [
   { page: 'Inventory', icon: WarehouseOutlinedIcon },
   { page: 'Stock Movements', icon: SwapVertIcon },
   { page: 'Low Stock', icon: NotificationsOutlinedIcon },
+  { page: 'Alerts', icon: ReportProblemOutlinedIcon },
+  { page: 'Replenishment', icon: LocalShippingOutlinedIcon },
   { page: 'Expiration', icon: EventOutlinedIcon },
+  { page: 'Settings', icon: SettingsOutlinedIcon },
 ] as const
+
+const noProducts: Product[] = []
+
+// On a phone the SKU goes below the name, so the threshold and the status stay visible.
+const skuColumn = { display: { xs: 'none', sm: 'table-cell' } }
 
 const emptyProduct: ProductRequest = {
   sku: '',
@@ -95,9 +125,10 @@ export default function Workspace({
   const { createProduct, updateProduct, registerMovement, loadWorkspace } = api
   const editCatalog = can('catalog.write')
   const moveStock = can('inventory.write')
-  const sections = navigation.filter(item => item.page !== 'Expiration' || can('expiration.read'))
-  const [data, setData] = useState<WorkspaceData>({ products: [], inventory: [], movements: [] })
-  const [loaded, setLoaded] = useState(false)
+  const readThresholds = can('monitoring.read')
+  const sections = navigation.filter(item => pagePermissions[item.page]?.some(can) ?? true)
+  const [data, setData] = useState<Partial<WorkspaceData>>({})
+  const { products, inventory, movements, thresholds } = data
   const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -113,6 +144,15 @@ export default function Workspace({
     useState<MovementType>('IN')
   const [quantity, setQuantity] = useState('1')
 
+  const [alertUpdates, setAlertUpdates] = useState(0)
+  const countAlerts = useCallback(() => api.alertSummary(token), [api, token])
+  const openAlerts = useLatest(can('alerts.read') ? countAlerts : undefined,
+    `${revision}-${alertUpdates}`, true)?.data?.open
+
+  const setThresholds = useCallback((thresholds: Thresholds) => {
+    setData(current => ({ ...current, thresholds }))
+  }, [])
+
   const lock = useRef(false)
 
   // Reuse the identifier when retrying the same movement.
@@ -120,18 +160,14 @@ export default function Workspace({
 
   useEffect(() => {
     let active = true
-    loadWorkspace(token).then(result => {
-      if (active) {
-        setData(result)
-        setLoaded(true)
-      }
-    }).catch(error => {
-      if (active) setError(errorMessage(error))
-    }).finally(() => {
-      if (active) setBusy(false)
+    loadWorkspace(token, readThresholds).then(result => {
+      if (!active) return
+      setData(result.data)
+      if (result.error) setError(errorMessage(result.error))
+      setBusy(false)
     })
     return () => { active = false }
-  }, [loadWorkspace, token])
+  }, [loadWorkspace, token, readThresholds])
 
   useEffect(() => {
     function handleBack(event: Event) {
@@ -160,25 +196,41 @@ export default function Workspace({
   }, [busy, editingId, page])
 
   const productsById = new Map(
-    data.products.map((item) => [item.id, item]),
+    products?.map((item) => [item.id, item]),
   )
 
-  const lowStock = data.inventory.filter(
-    (item) => item.quantity <= LOW_STOCK_THRESHOLD,
+  const defaultThreshold = thresholds?.lowStockThreshold ?? fallbackThreshold
+  const rules = new Map(
+    thresholds?.rules.map((rule) => [rule.productId, rule.lowStockThreshold]),
   )
 
-  const totalUnits = data.inventory.reduce(
+  function thresholdOf(productId: string) {
+    return rules.get(productId) ?? defaultThreshold
+  }
+
+  const lowStock = (inventory ?? []).filter(
+    (item) => item.quantity <= thresholdOf(item.productId),
+  )
+
+  const totalUnits = (inventory ?? []).reduce(
     (total, item) => total + item.quantity,
     0,
   )
 
-  const filteredProducts = data.products.filter((item) => {
+  const filteredProducts = (products ?? []).filter((item) => {
     const query = search.trim().toLowerCase()
 
     return `${item.name} ${item.sku} ${item.category ?? ''}`
       .toLowerCase()
       .includes(query)
   })
+
+  // Parts that fail to load keep their previous data.
+  async function reload() {
+    const result = await loadWorkspace(token, readThresholds)
+    setData(current => ({ ...current, ...result.data }))
+    if (result.error) throw result.error
+  }
 
   async function refresh() {
     if (lock.current) return
@@ -189,8 +241,7 @@ export default function Workspace({
     setSuccess('')
 
     try {
-      setData(await loadWorkspace(token))
-      setLoaded(true)
+      await reload()
       setSuccess('Datos actualizados.')
     } catch (exception) {
       setError(errorMessage(exception))
@@ -217,7 +268,7 @@ export default function Workspace({
       setSuccess(message)
 
       try {
-        setData(await loadWorkspace(token))
+        await reload()
       } catch (exception) {
         setError(
           'La operación se completó, pero no se pudieron actualizar los datos. ' +
@@ -318,16 +369,30 @@ export default function Workspace({
     }, 'Movimiento de inventario registrado.')
   }
 
+  function prepareEntry(productId: string, units: number) {
+    setSelectedProduct(productId)
+    setMovementType('IN')
+    setQuantity(String(units))
+    setSuccess('')
+    setPage('Stock Movements')
+    window.scrollTo(0, 0)
+  }
+
+  function navigationLabel(item: Page) {
+    if (item === 'Alerts' && openAlerts) return `${pageLabels.Alerts} (${formatNumber(openAlerts)})`
+    return pageLabels[item]
+  }
+
   function productName(productId: string) {
     return productsById.get(productId)?.name ?? productId
   }
 
-  function stockStatus(stock: number) {
+  function stockStatus({ productId, quantity: stock }: InventoryItem) {
     if (stock === 0) {
       return <Chip label="Sin stock" color="error" size="small" />
     }
 
-    if (stock <= LOW_STOCK_THRESHOLD) {
+    if (stock <= thresholdOf(productId)) {
       return <Chip label="Stock bajo" color="warning" size="small" />
     }
 
@@ -337,12 +402,13 @@ export default function Workspace({
   function inventoryTable(items: InventoryItem[]) {
     return (
       <TableContainer component={Paper} variant="outlined">
-        <Table size="small">
+        <Table size="small" sx={{ '&&': { minWidth: { xs: 0, sm: 480 } } }}>
           <TableHead>
             <TableRow>
               <TableCell>Producto</TableCell>
-              <TableCell>SKU</TableCell>
+              <TableCell sx={skuColumn}>SKU</TableCell>
               <TableCell align="right">Cantidad</TableCell>
+              <TableCell align="right">Umbral</TableCell>
               <TableCell>Estado</TableCell>
             </TableRow>
           </TableHead>
@@ -350,7 +416,7 @@ export default function Workspace({
           <TableBody>
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={4}>
+                <TableCell colSpan={5}>
                   No se encontraron registros de inventario.
                 </TableCell>
               </TableRow>
@@ -358,9 +424,14 @@ export default function Workspace({
 
             {items.map((item) => (
               <TableRow key={item.productId}>
-                <TableCell>{productName(item.productId)}</TableCell>
+                <TableCell sx={{ minWidth: 130 }}>
+                  {productName(item.productId)}
+                  <Typography variant="body2" color="text.secondary" sx={{ display: { sm: 'none' } }}>
+                    {productsById.get(item.productId)?.sku}
+                  </Typography>
+                </TableCell>
 
-                <TableCell>
+                <TableCell sx={skuColumn}>
                   {productsById.get(item.productId)?.sku ?? '—'}
                 </TableCell>
 
@@ -368,8 +439,12 @@ export default function Workspace({
                   {formatNumber(item.quantity)}
                 </TableCell>
 
+                <TableCell align="right">
+                  {formatNumber(thresholdOf(item.productId))}
+                </TableCell>
+
                 <TableCell>
-                  {stockStatus(item.quantity)}
+                  {stockStatus(item)}
                 </TableCell>
               </TableRow>
             ))}
@@ -388,7 +463,7 @@ export default function Workspace({
         '& .MuiButton-root': { minHeight: { xs: 48, md: 'auto' } },
         '& .MuiTable-root': { minWidth: 480 },
         '& .MuiTableCell-root': { px: { xs: 1, md: 2 }, overflowWrap: 'anywhere' },
-        '& .MuiTableCell-head': { whiteSpace: 'nowrap' },
+        '& .MuiTableCell-head, & .MuiTableCell-alignRight': { whiteSpace: 'nowrap' },
         '& .MuiTableContainer-root': { maxWidth: '100%', overflowX: 'auto' },
       }}
     >
@@ -445,7 +520,7 @@ export default function Workspace({
             {sections.map(({ page: label, icon: Icon }) => (
               <MenuItem key={label} value={label} sx={{ minHeight: 48 }}>
                 <Icon sx={{ mr: 1, verticalAlign: 'middle' }} />
-                {pageLabels[label]}
+                {navigationLabel(label)}
               </MenuItem>
             ))}
           </TextField>
@@ -470,7 +545,7 @@ export default function Workspace({
                         : 'transparent',
                   }}
                 >
-                  {item.page === 'Stock Movements' ? 'Movimientos' : pageLabels[item.page]}
+                  {item.page === 'Stock Movements' ? 'Movimientos' : navigationLabel(item.page)}
                 </Button>
               )
             })}
@@ -549,10 +624,25 @@ export default function Workspace({
           )}
 
           {page === 'Expiration' && can('expiration.read') && (
-            <Expiration session={session} products={data.products} revision={revision} />
+            <Expiration session={session} products={products ?? noProducts} revision={revision} />
           )}
 
-          {loaded && page === 'Dashboard' && (
+          {page === 'Alerts' && (
+            <Alerts session={session} productName={productName} revision={revision}
+              onChanged={() => setAlertUpdates(value => value + 1)} />
+          )}
+
+          {page === 'Replenishment' && (
+            <Replenishment session={session} products={products ?? noProducts} revision={revision}
+              onEntry={prepareEntry} />
+          )}
+
+          {page === 'Settings' && (
+            <Settings session={session} products={products ?? noProducts} revision={revision}
+              onThresholds={setThresholds} />
+          )}
+
+          {products && inventory && movements && page === 'Dashboard' && (
             <>
               <Box
                 sx={{
@@ -565,10 +655,10 @@ export default function Workspace({
                 }}
               >
                 {[
-                  ['Productos registrados', formatNumber(data.products.length)],
+                  ['Productos registrados', formatNumber(products.length)],
                   ['Unidades en stock', formatNumber(totalUnits)],
                   ['Productos con stock bajo', formatNumber(lowStock.length)],
-                  ['Movimientos registrados', formatNumber(data.movements.length)],
+                  ['Movimientos recientes (hasta 100)', formatNumber(movements.length)],
                 ].map(([label, value]) => (
                   <Card key={label}>
                     <CardContent sx={{
@@ -623,11 +713,11 @@ export default function Workspace({
                 Resumen del inventario
               </Typography>
 
-              {inventoryTable(data.inventory)}
+              {inventoryTable(inventory)}
             </>
           )}
 
-          {loaded && page === 'Products' && (
+          {products && page === 'Products' && (
             <>
               {editCatalog && <Card>
                 <CardContent>
@@ -761,11 +851,11 @@ export default function Workspace({
             </>
           )}
 
-          {loaded && page === 'Inventory' && (
-            inventoryTable(data.inventory)
+          {inventory && page === 'Inventory' && (
+            inventoryTable(inventory)
           )}
 
-          {loaded && page === 'Stock Movements' && (
+          {movements && page === 'Stock Movements' && (
             <>
               {moveStock && <Card>
                 <CardContent>
@@ -789,7 +879,7 @@ export default function Workspace({
                           Selecciona un producto
                         </MenuItem>
 
-                        {data.products
+                        {(products ?? [])
                           .filter((item) => item.active !== false)
                           .map((item) => (
                             <MenuItem key={item.id} value={item.id}
@@ -857,7 +947,7 @@ export default function Workspace({
                   </TableHead>
 
                   <TableBody>
-                    {data.movements.length === 0 && (
+                    {movements.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={4}>
                           No se han registrado movimientos.
@@ -865,7 +955,7 @@ export default function Workspace({
                       </TableRow>
                     )}
 
-                    {data.movements.map((item) => (
+                    {movements.map((item) => (
                       <TableRow key={item.movementId}>
                         <TableCell>
                           {productName(item.productId)}
@@ -894,12 +984,19 @@ export default function Workspace({
             </>
           )}
 
-          {loaded && page === 'Low Stock' && (
+          {inventory && page === 'Low Stock' && (
             <>
-              <Alert severity="info">
-                El umbral de stock bajo es de {formatNumber(LOW_STOCK_THRESHOLD)} unidades.
-                El flujo de n8n gestiona las notificaciones.
-              </Alert>
+              {thresholds ? (
+                <Alert severity="info">
+                  Un producto tiene stock bajo cuando su cantidad es igual o menor que su umbral.
+                  El umbral predeterminado es de {formatNumber(defaultThreshold)} unidades.
+                </Alert>
+              ) : (
+                <Alert severity="warning">
+                  No se pudieron cargar los umbrales configurados. Se usa un umbral
+                  de {formatNumber(fallbackThreshold)} unidades para todos los productos.
+                </Alert>
+              )}
 
               {inventoryTable(lowStock)}
             </>

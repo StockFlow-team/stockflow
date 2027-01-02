@@ -22,9 +22,17 @@ public class StockFlowApi extends Plugin {
 
     private static final String UUID = "[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}";
     private static final String BATCH = "/api/expiration/batches/" + UUID;
-    private static final String FILTERS = "/api/expiration/batches\\?limit=(?:[1-9]\\d?|100)"
-        + "&offset=(?:0|[1-9]\\d{0,3}|10000)(?:&productId=" + UUID + ")?"
+    private static final String PAGE = "\\?limit=(?:[1-9]\\d?|100)&offset=(?:0|[1-9]\\d{0,3}|10000)";
+    private static final String FILTERS = "/api/expiration/batches" + PAGE + "(?:&productId=" + UUID + ")?"
         + "(?:&status=(?:VALID|EXPIRING_SOON|EXPIRES_TODAY|EXPIRED|CLOSED))?";
+    private static final String ALERTS = "/api/alerts" + PAGE + "(?:&status=(?:OPEN|ACKNOWLEDGED|RESOLVED))?";
+    private static final String SUGGESTIONS = "/api/replenishment/suggestions";
+    private static final String SUGGESTION_LIST = SUGGESTIONS + PAGE
+        + "(?:&status=(?:PENDING|ACCEPTED|DISMISSED|CLOSED))?";
+    private static final String LISTS = "/api/(?:inventory/items|inventory/movements|monitoring/rules"
+        + "|notifications|replenishment/targets)" + PAGE;
+    private static final String SETTINGS = "/api/(?:expiration|monitoring|notifications|replenishment)/settings";
+    private static final String PRODUCT_LIMIT = "/api/(?:monitoring/rules|replenishment/targets)/" + UUID;
 
     private static boolean anonymous(String method, String path) {
         return method.equals("POST") && (path.equals("/api/identity/login") || path.equals("/api/identity/register"));
@@ -34,12 +42,16 @@ public class StockFlowApi extends Plugin {
         return switch (method) {
             case "GET" -> path.matches("/api/catalog/products\\?limit=[1-9][0-9]*&offset=[0-9]+")
                 || path.equals("/api/identity/me") || path.equals("/api/expiration/summary")
-                || path.equals("/api/expiration/settings") || path.matches(FILTERS) || path.matches(BATCH)
-                || path.equals("/api/inventory/items") || path.equals("/api/inventory/movements");
+                || path.matches(SETTINGS) || path.matches(FILTERS) || path.matches(BATCH)
+                || path.equals("/api/alerts/summary") || path.matches(ALERTS)
+                || path.matches(SUGGESTION_LIST) || path.matches(LISTS);
             case "POST" -> anonymous(method, path) || path.equals("/api/expiration/batches")
+                || path.matches("/api/alerts/" + UUID + "/acknowledge")
+                || path.matches(SUGGESTIONS + "/" + UUID + "/(?:accept|dismiss)")
                 || path.matches(BATCH + "/close") || path.equals("/api/catalog/products") || path.equals("/api/inventory/movements");
-            case "PUT" -> path.equals("/api/expiration/settings") || path.matches(BATCH)
+            case "PUT" -> path.matches(SETTINGS) || path.matches(BATCH) || path.matches(PRODUCT_LIMIT)
                 || path.matches("/api/catalog/products/[a-zA-Z0-9_-]+");
+            case "DELETE" -> path.matches(PRODUCT_LIMIT);
             default -> false;
         };
     }
@@ -59,7 +71,8 @@ public class StockFlowApi extends Plugin {
             respond(call, 401, "", "");
             return;
         }
-        if (method.equals("GET") != (body == null) || (body != null && body.length() > 65536)) {
+        boolean withoutBody = method.equals("GET") || method.equals("DELETE");
+        if (withoutBody != (body == null) || (body != null && body.length() > 65536)) {
             respond(call, 400, "", "");
             return;
         }
