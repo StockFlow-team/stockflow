@@ -97,6 +97,10 @@ n8n-data/
 Thumbs.db
 Desktop.ini
 
+# Python
+__pycache__/
+.venv/
+
 # Temporary files
 *.tmp
 *.bak
