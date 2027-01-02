@@ -46,6 +46,12 @@ management:
       probes:
         enabled: true
 
+  # Buckets that Prometheus needs to calculate latency percentiles such as p95.
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
 stockflow:
   expiration:
     zone: ${EXPIRATION_TIME_ZONE:America/Guayaquil}

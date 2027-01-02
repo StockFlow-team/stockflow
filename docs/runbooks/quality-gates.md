@@ -13,6 +13,7 @@ The quality pipeline runs independently of AWS Academy and does not require clou
 | Backend Quality | Gradle, JUnit, Testcontainers | Existing backend unit and integration tests executed by the Gradle test task |
 | Frontend Quality | ESLint, TypeScript, Vite | Static analysis and production compilation |
 | Functional and Authorization | Python, REST, JWT | Authentication, scope enforcement, tenant isolation, idempotency and inventory consistency |
+| Observability | Python, Prometheus, Grafana | Metrics of the eight services, alert rules, dashboard queries and no metrics through the web gateway |
 | Browser End-to-End | Playwright, Chromium | Complete product registration and inventory management workflow |
 | Basic Performance | Grafana k6 | Concurrent read requests, response time and error thresholds |
 
@@ -21,6 +22,8 @@ The quality pipeline runs independently of AWS Academy and does not require clou
 Runtime tests execute against an isolated Docker Compose environment on a GitHub-hosted runner.
 
 The environment contains Product Catalog, Inventory Management, independent PostgreSQL databases, the Caddy web gateway, n8n and Mailpit.
+
+It also runs Prometheus and Grafana, as described in the [observability runbook](observability.md).
 
 Temporary database passwords, signing secrets and authorization tokens are generated for each execution.
 
@@ -84,6 +87,7 @@ Frontend release artifacts are stored in private Amazon S3 buckets and delivered
 - The current authentication mechanism uses temporary administrator-issued access keys.
 - Automated notification delivery tests are not included in the current CI gates.
 - The performance test is executed against an isolated CI environment rather than the live Production infrastructure.
+- Prometheus and Grafana run in CI and in the local stack only. QA does not expose metrics yet.
 - Public gateway configuration and institutional domain integration require separate operational validation.
 
 ## 9. Release Policy

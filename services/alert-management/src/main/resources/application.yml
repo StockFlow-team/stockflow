@@ -81,6 +81,12 @@ management:
     rabbit:
       enabled: false
 
+  # Buckets that Prometheus needs to calculate latency percentiles such as p95.
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
 stockflow:
   events:
     enabled: ${ALERT_EVENTS_ENABLED:false}

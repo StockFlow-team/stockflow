@@ -41,6 +41,20 @@ Execute the following commands from
 | Mailpit Web UI | http://localhost:8025 |
 | Mailpit SMTP | localhost:1025 |
 
+## Observability
+
+`compose.observability.yaml` adds Prometheus and Grafana and exposes the metrics of the eight services to them.
+It needs the Compose files of all the services, so start it with the local stack script, from the repository root:
+
+    .\services\identity-management\scripts\Start-LocalStack.ps1 -WithObservability
+
+| Service | Address |
+| --- | --- |
+| Grafana | http://localhost:3000 |
+| Prometheus | http://localhost:9090 |
+
+It is for local development and CI only. See the [observability runbook](../../docs/runbooks/observability.md).
+
 ## Database Ownership
 
 Each microservice owns an independent PostgreSQL

@@ -54,6 +54,12 @@ public class SecurityConfiguration {
                                 "/v3/api-docs/**"
                         ).permitAll()
 
+                        // Only the local stack exposes this endpoint. Everywhere else it does not exist.
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/actuator/prometheus"
+                        ).permitAll()
+
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/notifications",

@@ -1,0 +1,10 @@
+apiVersion: 1
+
+providers:
+  - name: StockFlow
+    type: file
+    allowUiUpdates: false
+    # Above 10 seconds Grafana polls the files. Docker Desktop does not report their changes.
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards

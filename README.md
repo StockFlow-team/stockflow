@@ -86,6 +86,7 @@ the production approval policy.
 | `apps/` | Web, mobile, and desktop applications |
 | `contracts/` | Protocol Buffers and event schemas |
 | `infrastructure/docker/` | Local container infrastructure |
+| `infrastructure/observability/` | Prometheus and Grafana configuration |
 | `infrastructure/terraform/` | Infrastructure as Code |
 | `infrastructure/kubernetes/` | Container orchestration configurations |
 | `automation/n8n/` | Business automation workflows |
@@ -169,6 +170,7 @@ Documentation: [Inventory Management Service](services/inventory-management/READ
 | Infrastructure as Code | Terraform configuration foundations |
 | Local Automation Infrastructure | n8n |
 | Local Email Testing | Mailpit |
+| Local Observability | Micrometer, Prometheus, Grafana |
 | Project Management | Jira |
 | Version Control | Git, GitHub |
 | Commit Convention | Conventional Commits |
@@ -186,7 +188,7 @@ Documentation: [Inventory Management Service](services/inventory-management/READ
 | Container Orchestration | Kubernetes, Amazon EKS |
 | Cloud Infrastructure | AWS |
 | Business Automation | n8n workflows |
-| Monitoring | Prometheus, Grafana |
+| Cloud Monitoring | Prometheus, Grafana |
 | CI/CD | GitHub Actions |
 
 Additional technologies will be introduced incrementally according
@@ -452,7 +454,7 @@ The following capabilities remain pending:
 - n8n business workflow integration.
 - Web, mobile, and desktop application development.
 - Continuous integration and deployment pipelines.
-- Centralized monitoring and observability.
+- Metrics, dashboards and alerts in QA and Production. They are [local only](docs/runbooks/observability.md).
 - AWS infrastructure deployment.
 - Production-grade security configuration.
 
@@ -464,6 +466,10 @@ The repository contains the foundational implementation of
 Product Catalog and Inventory Management, supported by independent
 databases, local container infrastructure, and synchronous
 distributed communication.
+
+The local stack can also run Prometheus and Grafana, with one dashboard
+and two alert rules for the eight services. See the
+[observability runbook](docs/runbooks/observability.md).
 
 The next development activities focus on integrated business
 automation, continuous integration, and milestone validation.
