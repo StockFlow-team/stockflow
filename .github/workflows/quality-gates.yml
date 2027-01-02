@@ -336,6 +336,7 @@ jobs:
             -f compose.yaml -f compose.catalog.yaml -f compose.inventory.yaml \
             -f compose.identity.yaml -f compose.expiration.yaml -f compose.monitoring.yaml \
             -f compose.alert.yaml -f compose.notification.yaml -f compose.replenishment.yaml \
+            -f compose.observability.yaml \
             -f compose.deploy.yaml config --quiet
 
       - name: Start isolated application stack
@@ -352,6 +353,7 @@ jobs:
             -f compose.alert.yaml \
             -f compose.notification.yaml \
             -f compose.replenishment.yaml \
+            -f compose.observability.yaml \
             -f compose.deploy.yaml \
             up -d --no-build --pull missing \
             --wait --wait-timeout 300
@@ -378,6 +380,9 @@ jobs:
 
       - name: Verify replenishment suggestions and decisions
         run: python3 tests/quality/replenishment.py
+
+      - name: Verify metrics, alert rules and the dashboard
+        run: python3 tests/quality/observability.py
 
       - name: Gate 3 - Functional and Authorization
         run: |
@@ -595,6 +600,7 @@ jobs:
               -f compose.alert.yaml \
               -f compose.notification.yaml \
               -f compose.replenishment.yaml \
+              -f compose.observability.yaml \
               -f compose.deploy.yaml \
               ps -a
           fi
@@ -615,6 +621,7 @@ jobs:
               -f compose.alert.yaml \
               -f compose.notification.yaml \
               -f compose.replenishment.yaml \
+              -f compose.observability.yaml \
               -f compose.deploy.yaml \
               down -v --remove-orphans
 
