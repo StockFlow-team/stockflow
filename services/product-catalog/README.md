@@ -142,7 +142,6 @@ authorization, and gRPC communication.
 - Distributed event publication is not implemented.
 - Production TLS and internal service authentication
   infrastructure are pending.
-- Cloud deployment will be implemented separately.
 
 ## Status
 

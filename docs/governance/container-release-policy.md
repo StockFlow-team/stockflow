@@ -31,7 +31,7 @@ must be verified:
 - Internal SHA-256 checksums.
 - Source commit metadata.
 - Workflow execution identity.
-- Docker image identity.
+- Image identity and source hash.
 - Target platform.
 
 Validated images must not be rebuilt before
@@ -56,7 +56,8 @@ Credentials must never be committed to Git.
 Image scanning results must be reviewed before
 deployment authorization.
 
-Critical vulnerabilities must be investigated.
+Critical vulnerabilities must be investigated. The
+publication stops until a person accepts them.
 
 High-severity findings require documented
 assessment or remediation.
@@ -74,26 +75,23 @@ procedures must be preserved.
 
 ## 7. Selective Artifact Reuse
 
-Unchanged components may become candidates for
-artifact reuse.
+A hash of the source identifies each image. A service
+whose source did not change keeps its published image.
 
-Reuse requires verified image digests, compatible
-dependencies and integrated quality validation.
-
-Selective execution is not yet enabled.
+All the services are still tested together in every run.
 
 ## 8. Environment Governance
 
-The current publishing mechanism targets QA only.
+Images from GitHub are published only to QA.
 
-Production publication requires separate
-authorization.
+Production copies the same digests from QA. It requires
+the production approval first.
 
 Publishing an image to ECR does not constitute
 deployment authorization.
 
 ## 9. Release Evidence
 
-Each successful publication must generate a
-release manifest identifying the published
-images and their source execution.
+The evidence of a release is its GitHub run, the source
+tag and digest in ECR, and the Terraform output
+`services` with the deployed digests.

@@ -24,10 +24,9 @@ Use the [shared client runbook](../../apps/web/README.md) for Vite, `adb reverse
 `com.stockflow.mobile.local`. The development exception for loopback HTTP
 is confined to that variant. Sign in with a local email and password.
 
-## QA installation after STF-41
+## QA installation
 
-Wait for the new Identity and Expiration gateway routes before distributing
-the updated UI. The QA packaging script still uses the HTTPS-only debug variant.
+The QA packaging script uses the HTTPS-only debug variant.
 
 Transfer `apps\mobile\release\StockFlow-0.1.0-qa.apk` to an Android 7.0+
 device with an updated Android System WebView. Verify the SHA-256 of your
@@ -47,8 +46,30 @@ The APK bundles the UI. It requires network access for business operations.
 
 ## Backend
 
-`STOCKFLOW_MOBILE_ENV` defaults to `qa` at build time. The allowlist in
-`apps/mobile/android/app/build.gradle` maps it to
-`https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com`. Other environments
-are rejected. Changing the approved endpoint requires a new APK.
-Keep tokens and signing material out of configuration and source control.
+`STOCKFLOW_MOBILE_ENV` defaults to `qa` at build time. The allowlist `origins` in
+`apps/mobile/android/app/build.gradle` has the address of QA. Other environments
+are rejected. Keep tokens and signing material out of configuration and source control.
+
+## Change the address of QA
+
+A new QA account has a new address, so the APK of the previous one stops working. Do this once, after the
+[first deployment](qa-deployment.md#first-deployment) passes its smoke test.
+
+1. Read the address. It has no slash at the end.
+
+   ```powershell
+   terraform "-chdir=infrastructure\terraform\environments\qa" output -raw web_url
+   ```
+
+2. Put it between the quotes of `qa` in `origins`, in `apps/mobile/android/app/build.gradle`. It is the only place.
+3. Run the tests and build the APK.
+
+   ```powershell
+   npm run lint --workspace=mobile
+   npm run test --workspace=mobile
+   npm run package:mobile
+   Get-FileHash apps\mobile\release\StockFlow-0.1.0-qa.apk
+   ```
+
+4. Install it, register a user and create a product. Then share the APK with its SHA-256. A phone accepts it over the
+   previous one only if the same computer signed both.

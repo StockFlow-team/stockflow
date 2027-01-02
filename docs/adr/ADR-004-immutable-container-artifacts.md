@@ -2,7 +2,7 @@
 
 | Property | Value |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. [ADR-008](ADR-008-one-platform-definition.md) replaces its tags and its publishing tool |
 | Related issue | STF-30 |
 | Decision scope | Container artifact management |
 

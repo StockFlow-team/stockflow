@@ -157,8 +157,9 @@ obtain a successful integration result.
 Failed deployment candidates must not replace
 a previously validated release.
 
-Deployment rollback procedures will be established
-with the corresponding AWS deployment architecture.
+A rollback deploys the digests of an earlier run again,
+as the [QA runbook](../runbooks/qa-deployment.md#roll-back)
+describes.
 
 ## 11. Security
 

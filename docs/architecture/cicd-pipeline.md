@@ -173,8 +173,10 @@ Containers run with a non-root user.
 The existing service Dockerfiles are preserved
 for independent source-based construction.
 
-The CI container images are local to the runner
-and are not published to Amazon ECR at this stage.
+After a successful push to develop, the runtime job
+exports the eight images that passed the tests. See
+[Container images](container-artifact-management.md)
+for their identity and publication.
 
 ## 9. Playwright Optimization
 
@@ -294,8 +296,8 @@ subsequent execution times.
 
 ## 14. Known Limitations
 
-- Continuous deployment is not yet implemented.
-- Images are not published to Amazon ECR.
+- A person publishes the images and deploys QA with the
+  [deployment runbook](../runbooks/qa-deployment.md).
 - Artifact metadata does not provide independent
   cryptographic provenance.
 - GitHub Actions artifacts have limited retention.

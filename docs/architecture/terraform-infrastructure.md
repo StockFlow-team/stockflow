@@ -1,110 +1,101 @@
-# Terraform infrastructure
+# AWS infrastructure
 
-## Environment boundaries
+QA and Production use the same Terraform definition in two accounts. Each environment has its own settings,
+backend and state. Production has only its network, its Elastic IP and one server today.
 
-Each root in `infrastructure/terraform/environments` owns one account in
-`us-east-1`. The directory basename selects the profile, account and VPC CIDR.
-Keep the root directory names unchanged. Use the default workspace only.
+| Path in `infrastructure/terraform` | Content |
+| --- | --- |
+| `modules/platform` | The complete platform. `services.tf` has the map of the eight services. |
+| `modules/networking`, `security`, `compute` | The parts that Production had before the platform |
+| `environments/<name>/settings.json` | Everything that differs: account, addresses, sizes, protection and limits |
+| `environments/<name>/main.tf` | The same file in both. It reads the settings and calls the module. |
+| `environments/production/moved.tf` | The new addresses of the resources that Production already had |
 
-| Root | Profile / allowed account | S3 bucket | Key |
-|---|---|---|---|
-| qa | stockflow-qa / 020096734544 | stockflow-tfstate-020096734544-us-east-1 | stockflow/qa/terraform.tfstate |
-| production | stockflow-prod / 845134731814 | stockflow-tfstate-845134731814-us-east-1 | stockflow/production/terraform.tfstate |
+The account ID is only in `settings.json` and in the backend example. The scripts of
+`infrastructure/scripts/deploy` read the same file.
 
-Both the provider and the S3 backend restrict account IDs. The private
-`backend.hcl` must agree with the reviewed example in its root. The default
-workspace uses the exact key above. A different workspace changes the key.
-The Production identifiers describe local configuration. STF-31 only inspected
-QA remotely. Production requires its own authorization and verification.
-
-## Ownership and dependencies
-
-| Module call | Source under `modules/` | Responsibility |
-|---|---|---|
-| networking | networking/vpc | VPC, subnet, internet gateway, route table and association |
-| public_ip | networking/elastic-ip | Static allocation with deletion protection |
-| security | security/web-server | Web security group, two ingress rules and one egress rule in the VPC |
-| compute | compute/ec2 | EC2, encrypted root disk settings and association with the existing allocation |
-| container_registry | container-registry | Two existing private ECR repositories managed in QA |
-
-Existing module addresses remain stable. The root disk is part of the instance
-configuration. The primary network interface follows EC2. The AMI, `vockey`
-and `LabInstanceProfile` are external inputs. The default VPC, default security
-group, main route table, state storage and web release bucket stay outside
-these resources. The DNS and persistence directories are placeholders.
-
-## Observed QA network
-
-The following relationships were verified in QA during STF-31. An internet
-route makes the subnet public even with automatic public IPv4 assignment off.
-The instance uses an Elastic IP. The diagram shows route and attachment
-relationships. It does not assert that an application health check passed.
+## Overview
 
 ```mermaid
 flowchart LR
-    subgraph vpc["QA VPC 10.10.0.0/16"]
-        subgraph az["us-east-1f"]
-            subnet["Public subnet 10.10.1.0/24"] --> server["EC2 t3.medium"]
-            sg["Web security group"] --> server
-            server --> disk["Encrypted gp3 30 GiB"]
-        end
-        subnet --> table["Explicit route table"]
-        table -->|"0.0.0.0/0"| igw["Internet Gateway"]
+    client["Browser, desktop, mobile"] -->|HTTPS| gateway["API Gateway"]
+    gateway -->|"VPC link, HTTP"| alb["Private load balancer"]
+
+    subgraph vpc["VPC"]
+        alb -->|HTTPS| services["Eight services on Fargate"]
+        alb -->|HTTPS| web["S3 endpoint"]
+        services -->|TLS| databases[("Eight PostgreSQL databases")]
+        services -->|"gRPC with TLS"| nlb["Private TCP balancer"]
+        nlb --> catalog["Product Catalog"]
+        services --> server["Server: Kafka, RabbitMQ, Mailpit"]
+        services --> endpoints["ECR, logs and secrets endpoints"]
     end
-    ip["Elastic IP"] --> server
+
+    web --> bucket[("Web files in S3")]
 ```
 
-| Property | QA observation | Production configuration only |
-|---|---|---|
-| VPC / subnet | 10.10.0.0/16, 10.10.1.0/24 | 10.20.0.0/16, 10.20.1.0/24 |
-| AZ | us-east-1f | Assigned on creation, unverified |
-| Route table | rtb-04dd5de29e172aac5 via rtbassoc-0117224e45662c485 | Dedicated public table and explicit association |
-| Gateway | igw-04ac572d2637dc580, active default route | Direct default route configured |
-| Public IPv4 assignment | Disabled on launch, allocation associated separately | Same configuration |
-| Private subnets | None in this VPC | None declared |
+- **Entry.** API Gateway knows every public route and answers 404 to any other path. The load balancer accepts the
+  same paths and translates them to those of each service. `/actuator` is never public. The limits of requests are
+  in the settings, and login and registration have stricter ones.
+- **Services.** Each one is a Fargate task without a public address, with a read-only disk and no AWS permissions of
+  its own. All of them run in the first zone.
+- **Databases.** One private, encrypted instance for each service. The service uses an application role that can only
+  use its tables. A second role runs the migrations.
+- **Private subnets.** They have no way to the Internet. They reach AWS through endpoints whose policies name the
+  repositories, the log groups and the secrets that the tasks need.
+- **Brokers.** Kafka, RabbitMQ and Mailpit run with Docker Compose on one server. It has an Elastic IP to download
+  images, and no port open to the Internet in QA. A broker port accepts only the security groups of the services that use it.
+- **Names.** `catalog`, `kafka`, `rabbitmq` and `mail` are private names of `<environment>.stockflow.internal`.
 
-The main QA route table only carries the local route. No NAT gateways or VPC
-endpoints were observed in this VPC. The web security group admits TCP 80 and
-443 from IPv4 and allows outbound IPv4. One host and one zone provide no
-multi-zone failover. Private subnets and egress design require a separate
-availability, permissions and cost review before selecting an orchestrator.
+## Two phases
 
-## State and release boundaries
+`images` maps each service to the digest of its image, and is empty by default.
 
-The separate [bootstrap script](../../infrastructure/terraform/bootstrap/Initialize-RemoteState.ps1)
-owns initial bucket setup. Running it can change AWS resources. The application
-roots never manage their own buckets. QA has bucket-owner enforcement, AES256,
-all four public access blocks, an HTTPS-only policy and versioning. No lifecycle
-expiry rule was observed. Native S3 locks use a temporary `.tflock` object.
-Version history records its acquisition and deletion. S3 Object Lock is a
-different retention mechanism. See the [S3 backend reference](https://developer.hashicorp.com/terraform/language/backend/s3).
+1. Without digests, an apply creates the base: network, databases, secrets, repositories, brokers and public entry.
+2. With digests, it initializes each database and creates each service.
 
-QA retains the declarative imports keyed by the two existing repository names.
-Both addresses are present in state. The module
-requires immutable tags, AES256 and scan on push. The original resource tags
-override all three provider defaults. Keep the provider defaults unchanged for
-other modules. A missing tag or a different encryption setting requires a
-fresh review. `prevent_destroy` works while its configuration remains present.
-`force_delete = false` protects nonempty repositories during provider deletion.
-Neither protects images from API operations outside Terraform. The module
-defines no repository policies, registry rules, image expiration or publication.
+Both phases are the same command. A digest that did not change changes nothing. A new one replaces one task
+definition and updates one service.
 
-### QA adoption verification
+## Secrets
 
-On 2026-12-11 (America/Guayaquil), QA adopted `stockflow/product-catalog`
-and `stockflow/inventory-management`. The approved plan imported both without
-creating, updating or deleting physical resources. The state lineage continued
-from serial 3 to 4. All 12 previous IDs, 17 previous outputs and six image
-digests matched. The five new outputs matched the approved plan.
+Terraform creates the secrets without a value. [initialize.py](../../infrastructure/scripts/deploy/initialize.py) writes
+each value directly to Secrets Manager, only if the secret is empty. No value reaches the state, a plan or a log.
 
-The next locked plan reported 14 managed instances, 22 outputs, zero actions
-and no drift. A separate recovery copy matched the new backup by SHA-256.
-The QA gateway redirected HTTP to HTTPS, served the root page with 200 and
-returned the expected 401 for anonymous catalog and inventory requests.
-These checks cover reachability and authentication boundaries only.
+| Secret | Content | Who reads it |
+| --- | --- | --- |
+| `stockflow/<environment>/<service>/app`, `/flyway` | Passwords of the two roles | The service |
+| `stockflow/<environment>/<service>/tls` | Its certificate, its authority and the RDS authorities | The service. The users of Catalog read only its authority. |
+| `stockflow/<environment>/shared/jwt` | Key that signs the sessions | All services |
+| `stockflow/<environment>/brokers/rabbitmq` | Password of RabbitMQ | The server, Alerts and Notifications |
+| `stockflow/<environment>/brokers/mail` | Certificate of Mailpit | The server. Notifications reads only its authority. |
+| `rds!db-...` | Owner password, which RDS manages | Only the initialization task of that database |
 
-The [release process](container-artifact-management.md) owns artifact integrity
-and digest selection. Image scans still require independent security review.
-Terraform plans never redeploy Docker Compose, rotate application data or
-rebuild images. Use the [runbook](../runbooks/terraform-operations.md) and
-[change policy](../governance/infrastructure-change-policy.md) for state operations.
+## Database initialization
+
+A new database needs one private task, which uses the image of the service because nothing else can reach the
+database. It starts the service twice, reachable only from inside the task: first as the owner, to create the two roles,
+and then as usual, to run the migrations and grant the privileges of the map. The privileges by default, for tables
+that a later migration creates, come last. The task repeats safely: existing roles keep their password.
+
+It runs once for each database. A new image does not repeat it, and its migrations run when the service starts.
+
+## Limits of AWS Academy
+
+| Limit | Consequence |
+| --- | --- |
+| No new roles | Everything uses `LabRole` and `LabInstanceProfile`. The endpoint policies accept only that role. |
+| No Cloud Map | A private DNS zone and a TCP load balancer replace it for gRPC. |
+| The Object Lock configuration of a bucket cannot be read | `bootstrap.py` creates the two buckets. Terraform manages who can read the web one. |
+| The server stops with the session | The brokers start with the server. Its private address and its disk remain. |
+| Limited budget | One zone, small sizes, and [a script to pause](../runbooks/qa-deployment.md#pause-and-resume). |
+
+## Protection
+
+`prevent_destroy` covers the databases, the secrets, the repositories, the cluster, the Elastic IP and the server.
+The databases also have deletion protection in AWS. Before every apply,
+[plan_guard.py](../../infrastructure/scripts/deploy/plan_guard.py) fails if a plan would delete, replace or forget one of them.
+
+See [the deployment runbook](../runbooks/qa-deployment.md), [Terraform operations](../runbooks/terraform-operations.md),
+[the change policy](../governance/infrastructure-change-policy.md) and
+[ADR-008](../adr/ADR-008-one-platform-definition.md).

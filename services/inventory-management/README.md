@@ -407,12 +407,10 @@ development milestone and remain pending:
 - Multiple warehouse management.
 - Event consumption from other services.
 - Clean-up of published outbox events.
-- Message broker authentication and QA deployment.
+- Message broker authentication.
 - n8n business workflow integration.
 - Production identity provider integration.
 - Production-grade inter-service security.
-- AWS infrastructure deployment.
-- CI/CD pipeline integration.
 
 ## 15. Development Status
 

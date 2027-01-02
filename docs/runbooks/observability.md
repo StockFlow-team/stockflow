@@ -2,7 +2,7 @@
 
 Prometheus reads technical metrics from the eight services every 15 seconds, and Grafana shows them in one dashboard.
 
-- **Local only.** QA does not expose metrics yet: its services answer 404 on `/actuator/prometheus`.
+- **Local only.** QA does not expose metrics: its services have no `/actuator/prometheus`, and the public address never serves `/actuator`.
 - This is not `monitoring-management` (MS-05), a business service that compares the stock of products with their thresholds.
 
 ## Start

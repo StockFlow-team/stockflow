@@ -76,6 +76,5 @@ records in the isolated databases and leaves them in place.
   Plan asymmetric signing with public verification keys and rotation before
   expanding that trust boundary. Existing bearer tokens can remain valid in
   downstream services until expiry even after membership changes.
-- STF-40 and STF-41 integration needs reviewed environment-specific secrets,
-  HTTPS routing and client sign-in, in-memory session handling and expiry
-  behavior. This service is configured for local use only.
+- This page is about the local environment. In AWS, the signing key and the
+  passwords come from Secrets Manager. See the [QA deployment](qa-deployment.md).
