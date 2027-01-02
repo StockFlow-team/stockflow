@@ -1,154 +1,56 @@
-# StockFlow Container Artifact Management
+# Container images
 
-| Property | Value |
-|---|---|
-| Related issue | STF-30 |
-| Environment | QA |
-| Registry | Amazon ECR |
-| Region | us-east-1 |
-| Platform | linux/amd64 |
-
-## 1. Objective
-
-Establish a secure, immutable and traceable container
-artifact management strategy for StockFlow.
-
-The implementation preserves container images validated
-by continuous integration without rebuilding them before
-registry publication.
-
-## 2. Architecture
+GitHub Actions builds and tests the image of each service once. The same bytes then go to QA and to
+Production. Nothing is built again after the tests.
 
 ```mermaid
-flowchart TD
-    A[GitHub Repository] --> B[GitHub Actions]
-    B --> C[Build and Automated Tests]
-    C --> D[Container Packaging]
-    D --> E[Runtime Quality Gates]
-    E --> F[Validated Image Export]
-    F --> G[StockFlow Release Gate]
-    G --> H[Artifact Verification]
-    H --> I[Amazon ECR]
-    I --> J[Release Manifest]
-    J -.-> K[Future Amazon ECS Deployment]
+flowchart LR
+    source["Push to develop"] --> ci["Quality Gates"]
+    ci -->|"images that passed"| artifact["Artifact, 3 days"]
+    artifact -->|publish.py| qa["ECR in QA"]
+    qa -->|"publish.py, same digests"| production["ECR in Production"]
+    qa --> terraform["Terraform: one digest per service"]
 ```
 
-GitHub Actions builds and validates the applications.
-Amazon ECR stores the resulting container images.
-Amazon ECS will execute these images in a subsequent
-implementation phase.
+## Identity
 
-## 3. Container Repositories
+The tag of an image is `src-` and a hash of the files that affect it:
 
-| Repository | Mutability | Encryption |
-|---|---|---|
-| stockflow/product-catalog | IMMUTABLE | AES256 |
-| stockflow/inventory-management | IMMUTABLE | AES256 |
+- The production source and the build files of the service.
+- The shared contracts that its build reads.
+- The common part of [Dockerfile.ci](../../infrastructure/docker/Dockerfile.ci) and the stage of the service.
 
-Both repositories are private and belong to the QA
-AWS account.
+Tests, documentation, local scripts and local Dockerfiles do not count. The hash uses the objects of the commit, so
+Windows and Linux give the same one. See it with `python infrastructure/scripts/deploy/image_hash.py`.
 
-Basic image scanning is configured. Effective scanning
-frequency and vulnerability findings must be verified.
+A service with the same tag keeps its published image and its digest, and Terraform does not touch it. The label
+`org.opencontainers.image.revision` of an image has the commit that first built it.
 
-## 4. Artifact Export
+The repositories are private and immutable. They keep every published image, and remove only untagged uploads after 30 days.
 
-Validated container images are exported using Docker
-image save after successful runtime quality validation.
+## The artifact
 
-The exported artifact contains:
+After a successful push to `develop`, the runtime job exports `stockflow-validated-images-<attempt>`:
 
-- stockflow-images.tar.gz
-- images.tsv
-- build-source.txt
-- SHA256SUMS
+| File | Content |
+| --- | --- |
+| `stockflow-images.tar` | The eight images that the tests used, with their common layers once |
+| `images.tsv` | Service, image, image ID, platform and tag |
+| `build-source.txt` | Commit, run, attempt, event, branch and repository |
+| `SHA256SUMS` | Checksums of the other three |
 
-The artifact is retained in GitHub Actions for three days.
+## Checks before publishing
 
-## 5. Image Identification
+[publish.py](../../infrastructure/scripts/deploy/publish.py) stops if one of these fails:
 
-Each image is associated with:
+- The run is a successful Quality Gates run of a push to `develop`, and its release gate passed.
+- The artifact has the digest that GitHub recorded, and its files have their checksums.
+- The metadata, the tags and the label of each image belong to that commit.
+- Each image is the one that the tests used, for linux/amd64.
+- ECR returns the same digest as the tested image.
+- The scan has no critical vulnerability, or a person accepted it after an investigation.
 
-- Source commit SHA.
-- GitHub Actions workflow run ID.
-- Workflow execution attempt.
-- Docker image ID.
-- Target platform.
-- Immutable image tag.
-- Registry image digest after publication.
+It reads the archive directly and uses the ECR API, so it does not need Docker.
 
-Image tags follow this format:
-
-sha-COMMIT-run-RUN_ID-aATTEMPT
-
-## 6. Publishing Tool
-
-The publication mechanism is implemented in:
-
-`infrastructure/scripts/release/Publish-ValidatedImages.ps1`
-
-The tool verifies artifact integrity, workflow results,
-image identity and source metadata.
-
-Formal publication is restricted to successful develop
-push executions.
-
-Pull request images are restricted to local validation.
-
-## 7. Selective Build Foundation
-
-Component impact assessment is implemented in:
-
-`infrastructure/scripts/ci/Get-AffectedComponents.ps1`
-
-The script identifies potentially affected components
-by comparing Git commits.
-
-The current implementation operates in REPORT_ONLY mode.
-
-All existing CI quality gates remain enabled.
-
-## 8. Validation Results
-
-| Validation | Result |
-|---|---|
-| Pull request | #20 |
-| Workflow run number | 21 |
-| Workflow run ID | 47975389292 |
-| Quality checks | 5/5 passed |
-| Component impact tests | 7/7 passed |
-| Generated artifacts | 10 |
-| Archive size | 201251891 bytes |
-| Archive integrity | Passed |
-| Container identity verification | Passed |
-| Pull request publication rejection | Passed |
-
-## 9. Pipeline Performance
-
-| Implementation | Duration |
-|---|---:|
-| STF-29 | 14m 06s |
-| STF-20 | 3m 38s |
-| STF-30 | 3m 56s |
-
-The observed execution duration remains approximately
-72.10 percent below the original STF-29 execution.
-
-These results represent individual workflow executions
-and may vary according to runner and network conditions.
-
-## 10. Current Limitations
-
-- Registry publication requires operational validation.
-- Vulnerability findings require review.
-- Automated selective builds are not enabled.
-- Artifact signing and independent provenance
-  attestations are not implemented.
-- Amazon ECS deployment remains pending.
-- Continuous deployment remains pending.
-
-## 11. Conclusion
-
-The implementation establishes the foundation for
-immutable container publishing and digest-based
-deployment while preserving existing quality controls.
+See [the deployment runbook](../runbooks/qa-deployment.md), [the release policy](../governance/container-release-policy.md)
+and [ADR-008](../adr/ADR-008-one-platform-definition.md).

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { APP_ORIGIN, createTransport } from '../src/transport.ts'
+import { APP_ORIGIN, QA_ORIGIN, createTransport } from '../src/transport.ts'
 
 const items = '/api/inventory/items?limit=100&offset=0'
 const bodyless = ['GET', 'DELETE']
@@ -40,7 +40,7 @@ test('forwards the shared client operations to QA without cookies or redirects',
     assert.equal(result.status, 201)
     assert.deepEqual(await result.json(), [])
     assert.deepEqual(calls.pop(), [
-      `https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com${path}`,
+      `${QA_ORIGIN}${path}`,
       method,
       method === 'GET' ? undefined : '{"quantity":1}',
     ])

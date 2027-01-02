@@ -1,8 +1,9 @@
 export const APP_ORIGIN = 'stockflow://app'
 
-const backends = new Map([
-  ['qa', 'https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com'],
-])
+// The only place with the address of QA: the web_url output of Terraform.
+export const QA_ORIGIN = 'https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com'
+
+const backends = new Map([['qa', QA_ORIGIN]])
 
 const uuid = '[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}'
 const batch = new RegExp(`^/api/expiration/batches/${uuid}$`)

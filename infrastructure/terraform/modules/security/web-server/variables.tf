@@ -8,6 +8,11 @@ variable "vpc_id" {
   type        = string
 }
 
+variable "public_web_ports" {
+  description = "Open ports 80 and 443 to the Internet."
+  type        = bool
+}
+
 variable "tags" {
   description = "Additional resource tags."
   type        = map(string)

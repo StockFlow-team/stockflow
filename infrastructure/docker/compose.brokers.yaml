@@ -1,0 +1,84 @@
+# Brokers and QA inbox of the AWS environments. Terraform installs this file on the application server.
+# The local environment has its own brokers in compose.yaml and compose.alert.yaml.
+name: stockflow-brokers
+
+services:
+  kafka:
+    image: ${KAFKA_IMAGE:?Required}
+    restart: always
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@127.0.0.1:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      # Clients connect again to the address that the broker announces.
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka.${PRIVATE_DOMAIN:?Required}:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports:
+      - "${KAFKA_PORT:-9092}:9092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks:
+      default:
+        aliases:
+          - kafka.${PRIVATE_DOMAIN}
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "127.0.0.1:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  rabbitmq:
+    image: ${RABBITMQ_IMAGE:?Required}
+    # RabbitMQ stores its data under the host name, so a new container needs the same one.
+    hostname: rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: stockflow
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Required}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  mailpit:
+    image: ${MAILPIT_IMAGE:?Required}
+    restart: always
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_SMTP_TLS_CERT: /tls/mail.crt
+      MP_SMTP_TLS_KEY: /tls/mail.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    ports:
+      - "${MAIL_PORT:-1025}:1025"
+      # The inbox listens only on the server itself. Read it through Systems Manager.
+      - "127.0.0.1:${INBOX_PORT:-8025}:8025"
+    volumes:
+      - mailpit-data:/data
+      - ./tls:/tls:ro
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  kafka-data:
+  rabbitmq-data:
+  mailpit-data:

@@ -104,7 +104,7 @@ RabbitMQ. It begins to consume and send by itself once they are available.
 
 The local Compose file enables events. The `qa` profile also requires the
 database host, migration, TLS and JWT variables in `application-qa.yml` and
-`JwtConfiguration`. Its deployment belongs to STF-47.
+`JwtConfiguration`. See the [QA deployment](../../docs/runbooks/qa-deployment.md).
 
 ## Run locally
 

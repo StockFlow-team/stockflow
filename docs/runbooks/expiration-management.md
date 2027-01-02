@@ -52,4 +52,4 @@ Each request uses one date in `EXPIRATION_TIME_ZONE` (default `America/Guayaquil
 
 Registration forwards the authenticated JWT to Catalog's `ValidateProduct` gRPC method. An inaccessible product returns 404 and an inactive product returns 409. A timeout (default 2 seconds), unavailable Catalog or open circuit returns 503 without inserting a batch. Historical reads remain available if a product becomes inactive or Catalog goes offline.
 
-Local gRPC uses plaintext on the isolated development network. The QA profile verifies the Catalog certificate and hostname and requires TLS for REST and PostgreSQL. For STF-40 and STF-41, review deployment secrets, database grants, certificates and HTTPS routing, then connect client sign-in, token expiry and role-aware batch screens. This setup only starts local services.
+Local gRPC uses plaintext on the isolated development network. The QA profile verifies the Catalog certificate and hostname and requires TLS for REST and PostgreSQL. This setup only starts local services. For AWS, see the [QA deployment](qa-deployment.md).

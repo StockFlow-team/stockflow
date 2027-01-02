@@ -74,21 +74,16 @@ Production deployment requires instructor approval and the approved merge into m
 
 ## 7. Deployment Strategy
 
-The initial release uses controlled manual deployment through AWS Systems Manager.
+A successful push to `develop` exports the eight images that passed the tests, and the web files. A person publishes them and deploys QA with the [deployment runbook](qa-deployment.md).
 
-QA and Production use independent AWS Academy environments, Elastic IP addresses, configuration files and database storage.
-
-Frontend release artifacts are stored in private Amazon S3 buckets and delivered through the EC2 web gateway.
+QA and Production use independent AWS Academy accounts, settings, secrets and databases. Production receives the same images that QA already runs.
 
 ## 8. Current Limitations
 
-- Automated ECR publishing and production deployment remain future improvements.
-- Direct Amazon S3 web hosting requires additional configuration due to CloudFront permission restrictions.
-- The current authentication mechanism uses temporary administrator-issued access keys.
-- Automated notification delivery tests are not included in the current CI gates.
+- Automated publishing and deployment remain future improvements.
 - The performance test is executed against an isolated CI environment rather than the live Production infrastructure.
 - Prometheus and Grafana run in CI and in the local stack only. QA does not expose metrics yet.
-- Public gateway configuration and institutional domain integration require separate operational validation.
+- The public entry of AWS is tested with simulated providers only. The smoke test checks it after each deployment.
 
 ## 9. Release Policy
 

@@ -453,9 +453,8 @@ The following capabilities remain pending:
 - Message broker integration.
 - n8n business workflow integration.
 - Web, mobile, and desktop application development.
-- Continuous integration and deployment pipelines.
+- Continuous deployment pipelines.
 - Metrics, dashboards and alerts in QA and Production. They are [local only](docs/runbooks/observability.md).
-- AWS infrastructure deployment.
 - Production-grade security configuration.
 
 ## Development Status
@@ -547,11 +546,12 @@ of these shared packages.
 - [Container Artifact Management](docs/architecture/container-artifact-management.md)
 - [ADR-004: Immutable Container Artifacts](docs/adr/ADR-004-immutable-container-artifacts.md)
 - [Container Release Policy](docs/governance/container-release-policy.md)
-- [ECR Publishing Runbook](docs/runbooks/ecr-publishing.md)
 
-### Terraform Infrastructure
+### AWS Infrastructure
 
-- [Terraform Infrastructure](docs/architecture/terraform-infrastructure.md)
+- [Deploy StockFlow to AWS QA](docs/runbooks/qa-deployment.md)
+- [AWS Infrastructure](docs/architecture/terraform-infrastructure.md)
+- [ADR-008: One Platform Definition and Images Identified by Their Source](docs/adr/ADR-008-one-platform-definition.md)
 - [ADR-005: Terraform Ownership and Remote State](docs/adr/ADR-005-terraform-modular-infrastructure.md)
 - [Infrastructure Change Policy](docs/governance/infrastructure-change-policy.md)
 - [Terraform Operations](docs/runbooks/terraform-operations.md)

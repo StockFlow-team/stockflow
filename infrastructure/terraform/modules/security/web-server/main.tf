@@ -17,6 +17,8 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "http" {
+  count = var.public_web_ports ? 1 : 0
+
   security_group_id = aws_security_group.this.id
 
   description = "Allow public HTTP traffic."
@@ -29,6 +31,8 @@ resource "aws_vpc_security_group_ingress_rule" "http" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "https" {
+  count = var.public_web_ports ? 1 : 0
+
   security_group_id = aws_security_group.this.id
 
   description = "Allow public HTTPS traffic."
@@ -38,6 +42,17 @@ resource "aws_vpc_security_group_ingress_rule" "https" {
   ip_protocol = "tcp"
 
   tags = var.tags
+}
+
+# Production created these rules before they had a count.
+moved {
+  from = aws_vpc_security_group_ingress_rule.http
+  to   = aws_vpc_security_group_ingress_rule.http[0]
+}
+
+moved {
+  from = aws_vpc_security_group_ingress_rule.https
+  to   = aws_vpc_security_group_ingress_rule.https[0]
 }
 
 resource "aws_vpc_security_group_egress_rule" "outbound" {

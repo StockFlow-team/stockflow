@@ -59,8 +59,7 @@ Select the workflow associated with the pull request.
 
 Verify:
 
-- Backend Product Catalog.
-- Backend Inventory Management.
+- Backend, one job for each of the eight services.
 - Frontend Lint and Build.
 - Runtime Functional, E2E and Load.
 - StockFlow Release Gate.
@@ -70,17 +69,15 @@ and frontend validation.
 
 ## 5. Artifact Validation
 
-The optimized workflow produces nine artifacts
-during a successful execution.
+A successful execution produces these artifacts.
 
 | Artifact | Purpose |
 |---|---|
-| backend-product-catalog-build | Catalog executable JAR |
-| backend-inventory-management-build | Inventory executable JAR |
-| backend-product-catalog-reports | Catalog test evidence |
-| backend-inventory-management-reports | Inventory test evidence |
+| backend-SERVICE-build | Executable JAR of each service |
+| backend-SERVICE-reports | Test evidence of each service |
 | stockflow-web-build | Compiled web application |
 | stockflow-web-integrity | Frontend integrity metadata |
+| stockflow-validated-images-ATTEMPT | The eight tested images. Only for pushes to develop |
 | functional-authorization-report | Functional evidence |
 | playwright-report | Browser E2E evidence |
 | k6-performance-report | Performance evidence |

@@ -125,7 +125,7 @@ SMTP connections, reads and writes time out after 5 seconds each.
 The local Compose file enables events and uses Mailpit. The `qa` profile always
 requires STARTTLS and has no default for the SMTP host and the sender. It also
 requires the database host, migration, TLS and JWT variables in
-`application-qa.yml` and `JwtConfiguration`. Its deployment belongs to STF-47.
+`application-qa.yml` and `JwtConfiguration`. See the [QA deployment](../../docs/runbooks/qa-deployment.md).
 
 ## Run locally
 

@@ -2,7 +2,7 @@
 
 | Property | Value |
 |---|---|
-| Status | Proposed |
+| Status | Replaced by [ADR-008](ADR-008-one-platform-definition.md), except for the separate accounts, states and bootstrap |
 | Related issue | STF-31 |
 | Scope | Infrastructure ownership and recovery |
 

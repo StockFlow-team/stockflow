@@ -441,17 +441,19 @@ test('the new permissions follow the role, and an older token keeps only its own
   }
 })
 
-test('403 keeps the session active, 401 expires it once and stops future calls', async () => {
+test('403 and 429 keep the session active, 401 expires it once and stops future calls', async () => {
   let expired = 0
-  let calls = 0
+  const statuses = [403, 429, 401]
   const session = createSession(login(), profile, () => expired++, async () =>
-    new Response(null, { status: ++calls === 1 ? 403 : 401 }))
+    new Response(null, { status: statuses.shift() }))
   await assert.rejects(session.api.listBatches(session.token), { status: 403 })
+  await assert.rejects(session.api.listBatches(session.token),
+    { status: 429, message: 'Too many requests. Please try again.' })
   assert.equal(expired, 0)
   await assert.rejects(session.api.listBatches(session.token), { status: 401 })
   assert.equal(expired, 1)
   await assert.rejects(session.api.listBatches(session.token), { name: 'AbortError' })
-  assert.equal(calls, 2)
+  assert.deepEqual(statuses, [])
 })
 
 test('logout discards late native responses without ending a subsequent session', async () => {

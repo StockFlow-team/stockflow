@@ -1,5 +1,6 @@
 apply plugin: 'com.android.application'
 
+// The only place with the address of QA: the web_url output of Terraform.
 def origins = [qa: 'https://dr9gmbwtal.execute-api.us-east-1.amazonaws.com']
 def environment = providers.environmentVariable('STOCKFLOW_MOBILE_ENV').getOrElse('qa')
 if (!origins.containsKey(environment)) {

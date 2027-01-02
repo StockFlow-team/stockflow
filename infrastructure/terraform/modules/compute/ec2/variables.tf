@@ -45,6 +45,11 @@ variable "elastic_ip_allocation_id" {
   type        = string
 }
 
+variable "user_data" {
+  description = "Script of the first boot. It must not contain secrets."
+  type        = string
+}
+
 variable "tags" {
   description = "Additional resource tags."
   type        = map(string)

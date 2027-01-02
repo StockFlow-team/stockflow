@@ -1,4 +1,6 @@
 # StockFlow CI artifact packaging
+# An image whose source did not change is not published again, so it keeps its system packages.
+# Increase this number to publish every image with the latest ones. System packages revision: 1
 FROM eclipse-temurin:21-jre-jammy AS packaged
 
 ARG JAR_FILE
