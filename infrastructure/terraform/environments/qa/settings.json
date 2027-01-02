@@ -1,0 +1,26 @@
+{
+  "environment": "qa",
+  "account_id": "205266646867",
+  "region": "us-east-1",
+  "vpc_cidr": "10.10.0.0/16",
+  "zone_ids": ["use1-az5", "use1-az4"],
+  "server": {
+    "ami_id": "ami-0ba6f88277b01a779",
+    "instance_type": "t3.medium",
+    "volume_gb": 30,
+    "zone_id": "use1-az5",
+    "public_web_ports": false
+  },
+  "database": {
+    "instance_class": "db.t4g.micro",
+    "storage_gb": 20,
+    "backup_days": 1,
+    "deletion_protection": true
+  },
+  "task": { "cpu": 512, "memory": 1024 },
+  "log_retention_days": 1,
+  "limits": {
+    "api": { "rate": 50, "burst": 100 },
+    "authentication": { "rate": 2, "burst": 5 }
+  }
+}

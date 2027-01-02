@@ -18,9 +18,16 @@ resource "aws_instance" "this" {
 
   associate_public_ip_address = false
 
+  # It runs on the first boot only. A later version is applied through Systems Manager,
+  # so an edit here never stops or replaces the instance.
+  user_data = var.user_data
+
   lifecycle {
+    prevent_destroy = true
+
     ignore_changes = [
-      associate_public_ip_address
+      associate_public_ip_address,
+      user_data
     ]
   }
 
